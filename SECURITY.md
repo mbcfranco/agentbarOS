@@ -1,70 +1,56 @@
 # Security Policy
 
-## Supported versions
+## Scope
 
-AIStatus is installed from source. Security fixes land on `main`; please
-update to the latest `main` before reporting.
-
-## Reporting a vulnerability
-
-Please report security and privacy issues **privately** through GitHub
-Security Advisories:
-
-1. Go to the repository's **Security** tab and choose **Report a
-   vulnerability** (or open
-   <https://github.com/mbcfranco/ai-status/security/advisories/new>).
-2. Describe the issue, the steps to reproduce it, your macOS version and
-   architecture, and the affected part (`App/`, `Providers/<Name>/`,
-   `install.sh`, `build.sh` or `.github/`).
-
-Do **not** open a public issue or pull request with exploit details, and never
-attach logs that contain prompts, project paths, e-mail addresses or tokens.
-
-You can expect an acknowledgement within a few days. We will work with you on a
-fix and agree on a disclosure date before anything is published.
+AIStatus is a personal macOS menu bar utility built from source. Everything runs locally on your Mac with no external telemetry, no bundled binaries, and no third-party dependencies.
 
 ## Security model
 
-AIStatus is meant to be small enough to audit in one sitting:
+AIStatus is designed to stay small enough to audit in one sitting:
 
 - **No network access of its own.** No `URLSession`, `CFNetwork`, `Network`
-  framework, `urllib`, `http` or `socket`. Usage limits come from each tool's
-  own CLI on your Mac (`claude -p /usage`, `agy usage --json`,
+  framework, `urllib`, `http`, or `socket`. Usage limits come from each tool's
+  own CLI already installed on your Mac (`claude -p /usage`, `agy usage --json`,
   `codex app-server`, `grok usage --json`).
 - **No tokens, no Keychain, no auth files.** The app never links the
   `Security` framework, never calls `/usr/bin/security`, and never reads the
-  tools' credential files. Cursor token usage is read locally from Cursor's
-  SQLite composer metadata (`mode=ro&immutable=1`), reading only non-secret
-  token counts, model names, titles, and project names.
+  tools' credential files.
 - **No third-party dependencies and no prebuilt binaries.** Swift uses Apple
-  system frameworks; Python uses the standard library. You compile the app
-  yourself with `./build.sh`.
-- **Careful with your config.** `setup.py` shows the exact changes before
-  writing, validates each config file, backs it up, writes atomically, keeps
-  file permissions, and never overwrites a hook or statusLine it did not add.
+  system frameworks (`SwiftUI`, `AppKit`, `CryptoKit`, `SQLite3`); Python uses
+  the standard library only. You compile the app yourself with `./build.sh`.
+- **Careful with your config.** Each provider's `setup.py` previews exact file
+  changes before writing, validates JSON before modifying anything, creates
+  timestamped backups, writes atomically with owner-only permissions (`0700`
+  dirs / `0600` files), and never overwrites a hook or `statusLine` it did not
+  add.
 - **Read-only access to tool databases.** Where a provider reads a tool's
-  SQLite state, it opens it read-only (`mode=ro&immutable=1`) and reads only
-  non-secret metadata.
-- **Non-blocking hooks.** Hook and statusLine scripts always exit 0 and never
-  approve or block an action on the tool's behalf.
+  SQLite state (`state.vscdb`, `state_5.sqlite`, `ai-code-tracking.db`), it
+  always opens it read-only (`mode=ro&immutable=1`) and reads only non-secret
+  metadata (token counts, model names, titles, workspace paths, and status).
+- **Non-blocking hooks.** Hook and `statusLine` scripts always exit `0` and
+  never approve, block, or steer actions on a tool's behalf.
+- **Zero Accessibility (TCC) permissions.** Clicking a session reveals its
+  editor window using read-only `/bin/ps` + `/usr/sbin/lsof` (only on click)
+  and `NSWorkspace`, without requesting Accessibility access.
 
 ## Automated checks
 
-Every pull request runs `.github/workflows/ci.yml`:
+CI (`.github/workflows/ci.yml` and `.github/workflows/codeql.yml`) enforces:
 
 - Static security tests per provider (`Providers/<Name>/tests/test_security.py`):
-  Python import allowlists, no dynamic code execution, no network, Keychain or
-  credential APIs in the Swift sources.
+  Python AST import allowlists, no dynamic code execution, no network, Keychain,
+  or credential APIs in the Swift sources, and read-only SQLite invariants.
 - Repository hygiene (`tests/test_repo_hygiene.py`): least-privilege,
   SHA-pinned workflows; no tracked binaries; no personal paths, e-mail
-  addresses or token formats in tracked files.
-- An audit of the built binary for Keychain and network symbols.
-- ShellCheck on every shell script and a gitleaks secret scan of the history.
-- CodeQL analysis of the Python code and the workflows.
+  addresses, or token formats in tracked files.
+- Mach-O binary audit (`nm` + `strings`) verifying no Keychain or network
+  symbols exist in the compiled `AIStatus.app`.
+- ShellCheck on every shell script, gitleaks secret scanning, and GitHub CodeQL
+  analysis on Python scripts and workflow definitions.
 
 ## Diagnostic files
 
 Some providers can write raw hook payloads to a `debug.jsonl` file in their
-state folder when you create a `DEBUG` file there for troubleshooting. Those
-payloads can include prompts and project paths: delete both files when you are
-done, and never attach `debug.jsonl` to a public issue.
+state folder when you manually create a `DEBUG` file there for troubleshooting.
+Those payloads can include prompts and workspace paths: always delete both
+`DEBUG` and `debug.jsonl` when finished.
