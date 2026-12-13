@@ -9,7 +9,7 @@ import Combine
 import Foundation
 import SwiftUI
 
-// MARK: - Preferences (~/Library/Preferences/local.codexbar.plist)
+// MARK: - Preferences (UserDefaults suite io.github.mbcfranco.aistatus.codex)
 
 final class Settings: ObservableObject {
     static let shared = Settings()
@@ -39,9 +39,6 @@ final class Settings: ObservableObject {
     }
     @Published var animateIcon: Bool {
         didSet { ud.set(animateIcon, forKey: "animateIcon") }
-    }
-    @Published var language: AppLanguage {
-        didSet { ud.set(language.rawValue, forKey: "language") }
     }
     @Published var costWindow: Int {
         didSet { ud.set(costWindow, forKey: "costWindow") }
@@ -73,7 +70,6 @@ final class Settings: ObservableObject {
         self.barGroupPolicy = BarGroupPolicy(rawValue: ud.string(forKey: "barGroupPolicy") ?? "") ?? .codex
         self.showAccountTag = ud.object(forKey: "showAccountTag") as? Bool ?? false
         self.animateIcon = ud.object(forKey: "animateIcon") as? Bool ?? true
-        self.language = AppLanguage(rawValue: ud.string(forKey: "language") ?? "") ?? .system
         let cw = ud.integer(forKey: "costWindow")
         self.costWindow = (cw == 1 || cw == 7 || cw == 30) ? cw : 7
         let lh = ud.double(forKey: "listHeight")
@@ -144,9 +140,9 @@ public final class Store: ObservableObject {
     let pulse = Pulse()
     let cost = CostStore()
 
-    private let ioQueue = DispatchQueue(label: "local.codexbar.io", qos: .utility)
-    private let cliQueue = DispatchQueue(label: "local.codexbar.cli", qos: .utility)
-    private let costQueue = DispatchQueue(label: "local.codexbar.cost", qos: .utility)
+    private let ioQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.codex.io", qos: .utility)
+    private let cliQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.codex.cli", qos: .utility)
+    private let costQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.codex.cost", qos: .utility)
 
     // Strictly owned by ioQueue (never read or written on main or cliQueue).
     private var accountMap: [String: AccountState] = [:]

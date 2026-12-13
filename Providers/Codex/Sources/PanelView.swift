@@ -1,6 +1,6 @@
 // PanelView.swift
 //
-// SwiftUI menu bar popover and @main app entrypoint for CodexStatus.
+// SwiftUI menu bar popover and @main app entrypoint (standalone build only; AIStatus embeds PanelView).
 
 import AppKit
 import SwiftUI
@@ -999,18 +999,6 @@ public struct PanelView: View {
                     Text(L10n.animateIcon)
                 }
             }
-            Divider()
-            Menu(L10n.language) {
-                ForEach(AppLanguage.allCases) { lang in
-                    Button { settings.language = lang } label: {
-                        if lang == settings.language {
-                            Label(lang.menuTitle, systemImage: "checkmark")
-                        } else {
-                            Text(lang.menuTitle)
-                        }
-                    }
-                }
-            }
         } label: {
             Text(L10n.menuBar)
         }
@@ -1088,7 +1076,7 @@ struct MenuBarLabel: View {
 
 #if !EMBEDDED
 @main
-struct CodexBarLocalApp: App {
+struct CodexStandaloneApp: App {
     @StateObject private var store = Store()
 
     var body: some Scene {
