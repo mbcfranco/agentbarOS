@@ -56,6 +56,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>AIStatus</string>
   <key>CFBundleIdentifier</key><string>io.github.mbcfranco.aistatus</string>
   <key>CFBundleExecutable</key><string>AIStatus</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -80,6 +81,14 @@ for dir in Providers/*/; do
     rsync -a --exclude '__pycache__' --exclude '*.pyc' "$dir/scripts/" "$dest/scripts/"
   fi
 done
+
+# Build the app icon (.icns) from pure vector geometry if iconutil is available.
+if [ -f scripts/make-icon.swift ] && command -v iconutil >/dev/null; then
+  swiftc -O "${SDK_FLAGS[@]}" -target "$TARGET" \
+    -framework AppKit -o "$BUILD/make-icon" scripts/make-icon.swift
+  "$BUILD/make-icon" "$BUILD/AppIcon.iconset"
+  iconutil -c icns "$BUILD/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+fi
 
 echo "Compiling AIStatus..."
 swiftc -O -parse-as-library \

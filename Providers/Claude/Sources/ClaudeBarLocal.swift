@@ -1749,7 +1749,9 @@ struct CostReport {
     var byProject: [(name: String, bucket: Bucket)] = []
     var byModel: [(name: String, bucket: Bucket)] = []
     var byAccount: [(id: String, name: String, bucket: Bucket)] = []
-    var daily: [Double] = []     // cost per day, oldest to newest
+    var daily: [Double] = []        // cost per day, oldest to newest
+    var dailyTokens: [Double] = []  // tokens per day, oldest to newest
+    var dailyDates: [Date] = []     // local calendar day, oldest to newest
     var partial = false
 }
 
@@ -1759,17 +1761,19 @@ extension CostStats {
     /// because an account that disappeared cannot be named on screen.
     func report(days windowDays: Int, accountLabels: [String: String] = [:],
                 only: Set<String>? = nil) -> CostReport {
-        let keys = CostStats.dayKeys(back: windowDays)
+        let entries = CostStats.dayEntries(back: windowDays)
         var r = CostReport()
         var projects: [String: Bucket] = [:]
         var models: [String: Bucket] = [:]
         var accounts: [String: Bucket] = [:]
 
-        for key in keys {
+        for (key, date) in entries {
+            r.dailyDates.append(date)
             guard let only = only else {
                 let day = days[key] ?? Bucket()
                 r.total += day
                 r.daily.append(day.cost)
+                r.dailyTokens.append(day.tokens)
                 for (name, b) in self.projects[key] ?? [:] { projects[name, default: Bucket()] += b }
                 for (name, b) in self.models[key] ?? [:] { models[name, default: Bucket()] += b }
                 for (name, b) in self.accounts[key] ?? [:] { accounts[name, default: Bucket()] += b }
@@ -1782,6 +1786,7 @@ extension CostStats {
             }
             r.total += day
             r.daily.append(day.cost)
+            r.dailyTokens.append(day.tokens)
             for (id, byName) in accountProjects[key] ?? [:] where only.contains(id) {
                 for (name, b) in byName { projects[name, default: Bucket()] += b }
             }
@@ -1804,13 +1809,18 @@ extension CostStats {
         return r
     }
 
-    /// Day keys in chronological order, ending today.
-    static func dayKeys(back count: Int) -> [String] {
+    /// Day keys and dates in chronological order, ending today.
+    static func dayEntries(back count: Int) -> [(key: String, date: Date)] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         return (0..<count).reversed().compactMap { offset in
-            cal.date(byAdding: .day, value: -offset, to: today).map(dayKey)
+            cal.date(byAdding: .day, value: -offset, to: today).map { (dayKey($0), $0) }
         }
+    }
+
+    /// Day keys in chronological order, ending today.
+    static func dayKeys(back count: Int) -> [String] {
+        dayEntries(back: count).map(\.key)
     }
 
     static func dayKey(_ date: Date) -> String {
@@ -3343,25 +3353,46 @@ struct CardTitle: View {
 /// sample of a curve.
 struct Sparkline: View {
     let values: [Double]
+    @Binding var hoveredIndex: Int?
+
+    private func barColor(for index: Int) -> Color {
+        if let hovered = hoveredIndex {
+            if index == hovered { return Color.accentColor }
+            return index == values.count - 1
+                ? Color.accentColor.opacity(0.38)
+                : Color.secondary.opacity(0.24)
+        }
+        return index == values.count - 1 ? Color.accentColor : Color.secondary.opacity(0.4)
+    }
 
     var body: some View {
         GeometryReader { geo in
             let peak = max(values.max() ?? 0, 0.000_001)
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(values.indices, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(i == values.count - 1
-                              ? Color.accentColor
-                              : Color.secondary.opacity(0.4))
-                        .frame(maxWidth: .infinity)
-                        // 1pt floor: a day with zero cost still has to
-                        // take its column, or the time axis lies.
-                        .frame(height: max(geo.size.height * CGFloat(values[i] / peak), 1))
+                    ZStack(alignment: .bottom) {
+                        Color.clear
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(barColor(for: i))
+                            // 1pt floor: a day with zero cost still has to
+                            // take its column, or the time axis lies.
+                            .frame(height: max(geo.size.height * CGFloat(values[i] / peak), 1))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside {
+                            hoveredIndex = i
+                        } else if hoveredIndex == i {
+                            hoveredIndex = nil
+                        }
+                    }
                 }
             }
             .frame(height: geo.size.height, alignment: .bottom)
         }
         .frame(height: 26)
+        .animation(.easeOut(duration: 0.1), value: hoveredIndex)
     }
 }
 
@@ -3398,6 +3429,29 @@ struct BreakdownRow: View {
 struct CostCard: View {
     @ObservedObject var store: Store
     @ObservedObject private var settings = Settings.shared
+    @State private var hoveredBar: Int?
+
+    private static let shortDayFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d"
+        return f
+    }()
+
+    private func hoveredSummary(for report: CostReport) -> String? {
+        guard let i = hoveredBar,
+              i >= 0,
+              i < report.daily.count,
+              i < report.dailyTokens.count,
+              i < report.dailyDates.count else {
+            return nil
+        }
+        let date = report.dailyDates[i]
+        let day = Calendar.current.isDateInToday(date) ? "Today" : Self.shortDayFmt.string(from: date)
+        let cost = Money.full(report.daily[i])
+        let toks = Tokens.short(report.dailyTokens[i])
+        return "\(day) · \(cost) · \(toks)"
+    }
 
     var body: some View {
         let report = store.panelCostReport(days: settings.costWindow)
@@ -3423,10 +3477,25 @@ struct CostCard: View {
                     .font(.title3.monospacedDigit().weight(.semibold))
                 Text("· \(Tokens.short(report.total.tokens)) tokens")
                     .font(.caption2).foregroundStyle(.secondary)
-                Spacer()
+                Spacer(minLength: 4)
+                if let detail = hoveredSummary(for: report) {
+                    Text(detail)
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule().fill(Color.primary.opacity(0.08))
+                        )
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeOut(duration: 0.1), value: hoveredBar)
 
-            if report.daily.count > 1 { Sparkline(values: report.daily) }
+            if report.daily.count > 1 {
+                Sparkline(values: report.daily, hoveredIndex: $hoveredBar)
+            }
 
             // Before project and model: with two accounts, "whose spend was
             // this" is the first question, and the same project can show up in
@@ -3449,6 +3518,7 @@ struct CostCard: View {
                     .font(.caption2).foregroundStyle(.orange)
             }
         }
+        .onChange(of: settings.costWindow) { _ in hoveredBar = nil }
     }
 
     /// Five rows at most. A list of twenty projects in a popover is not a
