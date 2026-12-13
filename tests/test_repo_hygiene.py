@@ -1,4 +1,4 @@
-"""Repository hygiene checks for AIStatus (stdlib unittest).
+"""Repository hygiene checks for agentbarOS (stdlib unittest).
 
 Runs on the files git tracks (`git ls-files`), so it sees exactly what a
 public clone would get:
@@ -180,8 +180,8 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_gitignore_excludes_build_products_and_caches(self):
         samples = (
-            "AIStatus.app/Contents/MacOS/AIStatus",
-            "AIStatus.app",
+            "agentbarOS.app/Contents/MacOS/agentbarOS",
+            "agentbarOS.app",
             "Other.app/Contents/Info.plist",
             "build/mod/libClaudeCore.a",
             ".DS_Store",

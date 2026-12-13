@@ -1,4 +1,5 @@
 # Built app and intermediate build products (./build.sh recreates both).
+agentbarOS.app/
 AIStatus.app/
 *.app/
 *.app

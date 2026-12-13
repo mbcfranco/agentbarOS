@@ -1,4 +1,4 @@
-// AIStatusApp.swift
+// AgentbarOSApp.swift
 //
 // One menu bar item for the AI coding tools you use: Claude Code, Gemini
 // (Antigravity), Codex and Cursor, in any combination, including just one.
@@ -45,7 +45,7 @@ final class Hub: ObservableObject {
 
     init() {
         // Before any Store exists: a Store may write to its suite, which would
-        // make the migration think the user already has AIStatus settings.
+        // make the migration think the user already has agentbarOS settings.
         PrefsMigration.run(SystemPrefsDomains())
         let en = EnabledProviders.load(defaults.stringArray(forKey: EnabledProviders.defaultsKey))
             .filter(ProviderFactory.isLinked)
@@ -144,7 +144,7 @@ final class Hub: ObservableObject {
     static let emptyGlyph: NSImage = {
         let names = ["gauge.with.dots.needle.33percent", "gauge", "circle.dashed"]
         for n in names {
-            if let img = NSImage(systemSymbolName: n, accessibilityDescription: "AIStatus") {
+            if let img = NSImage(systemSymbolName: n, accessibilityDescription: "agentbarOS") {
                 img.isTemplate = true
                 return img
             }
@@ -176,7 +176,6 @@ struct HubPanel: View {
     static let height: CGFloat = 620
 
     @ObservedObject var hub: Hub
-    /// Tab shown; set when the panel opens, then by clicking a tab.
     @State private var current: ProviderID = .claude
 
     var body: some View {
@@ -187,12 +186,12 @@ struct HubPanel: View {
                     .frame(width: Self.width)
             case .single(let p):
                 VStack(spacing: 0) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 2) {
                         Spacer(minLength: 0)
                         SettingsButton()
                     }
                     .padding(.horizontal, 10)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                     hub.runtimes[p]?.panel()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
@@ -209,6 +208,9 @@ struct HubPanel: View {
                 .frame(width: Self.width, height: Self.height, alignment: .top)
             }
         }
+        // The same frosted material as native menus and Control Center: the
+        // window behind is blurred instead of showing through the numbers.
+        .background(VisualEffectBackground(material: .menu))
         .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 
@@ -226,6 +228,24 @@ struct HubPanel: View {
             }
             SettingsButton()
         }
+    }
+}
+
+/// NSVisualEffectView behind the panel. SwiftUI's materials blend within the
+/// window; `.behindWindow` blurs what is under it, as system menus do.
+struct VisualEffectBackground: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        v.material = material
     }
 }
 
@@ -256,53 +276,61 @@ struct EmptyPanel: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 24, height: 24)
+                .frame(width: 28, height: 28)
                 .foregroundStyle(.secondary)
             Text("No tools enabled")
                 .font(.headline)
-            Text("Choose the AI coding tools AIStatus shows in the menu bar.")
-                .font(.caption)
+            Text("Choose the AI coding tools agentbarOS shows in the menu bar.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Set up AIStatus…") { AppWindows.shared.showOnboarding() }
+            Button("Set Up agentbarOS…") { AppWindows.shared.showOnboarding() }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
+                .controlSize(.large)
+                .padding(.top, 4)
+            Divider().padding(.vertical, 4)
             HStack {
                 Button("Settings…") { AppWindows.shared.showSettings() }
                 Spacer()
-                Button("Quit AIStatus") { NSApplication.shared.terminate(nil) }
+                Button("Quit agentbarOS") { NSApplication.shared.terminate(nil) }
             }
             .buttonStyle(.borderless)
-            .font(.caption)
-            .padding(.top, 4)
         }
         .padding(16)
+        .background(VisualEffectBackground(material: .menu))
     }
 }
 
-/// Small gear that opens AIStatus Settings.
-struct SettingsButton: View {
-    @State private var hovering = false
+/// Icon button in the style of native popover toolbars: borderless, with
+/// the system's hover and pressed states.
+struct PanelIconButton: View {
+    let systemImage: String
+    let help: String
+    var disabled = false
+    let action: () -> Void
 
     var body: some View {
-        Button { AppWindows.shared.showSettings() } label: {
-            Image(systemName: "gearshape")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovering ? Color.primary : Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(hovering ? 0.09 : 0))
-                )
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13))
+                .frame(width: 24, height: 22)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("AIStatus Settings")
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(disabled)
+        .help(help)
     }
 }
 
-/// One tab: name and usage, with an orange dot when a session waits for you.
+struct SettingsButton: View {
+    var body: some View {
+        PanelIconButton(systemImage: "gearshape", help: "agentbarOS Settings") {
+            AppWindows.shared.showSettings()
+        }
+    }
+}
+
 struct TabButton: View {
     let provider: ProviderID
     let snapshot: Snapshot
@@ -363,7 +391,6 @@ struct BarToggle: View {
     /// The only provider left on the bar: it can't be removed.
     let isLast: Bool
     let action: () -> Void
-    @State private var hovering = false
 
     private var help: String {
         if isLast { return "\(title) is on the menu bar (at least one must stay)" }
@@ -373,21 +400,8 @@ struct BarToggle: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: onBar ? "pin.fill" : "pin")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(onBar || hovering ? Color.primary : Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(hovering && !isLast ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isLast)
-        .onHover { hovering = $0 }
-        .help(help)
+        PanelIconButton(systemImage: onBar ? "pin.fill" : "pin", help: help,
+                        disabled: isLast, action: action)
     }
 }
 
@@ -402,7 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct AIStatusApp: App {
+struct AgentbarOSApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var hub = Hub.shared
 

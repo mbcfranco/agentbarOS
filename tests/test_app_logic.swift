@@ -142,7 +142,7 @@ struct Tests {
         check(status.items?.filter(\.isForeign).count == 1, "setup: foreign item recognized")
         check(status.items?.filter(\.isOurs).map(\.state) == ["ok", "outdated"], "setup: our items = ok + outdated")
 
-        let plan = SetupRunner.decode(stdout: data(#"{"ok": true, "changes": [{"path": "/tmp/home/.gemini/settings.json", "action": "add", "description": "Add the AIStatus hooks"}]}"#), exitCode: 0)
+        let plan = SetupRunner.decode(stdout: data(#"{"ok": true, "changes": [{"path": "/tmp/home/.gemini/settings.json", "action": "add", "description": "Add the agentbarOS hooks"}]}"#), exitCode: 0)
         check(plan.ok && plan.changes?.first?.action == "add" && plan.backups == nil, "setup: plan decoded")
 
         let install = SetupRunner.decode(stdout: data(#"{"ok": true, "changes": [], "backups": ["/tmp/home/.codex/config.toml.aistatus-backup-20260101T000000Z"]}"#), exitCode: 0)

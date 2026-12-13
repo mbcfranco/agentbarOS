@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""AIStatus setup for Gemini (Antigravity).
+"""agentbarOS setup for Gemini (Antigravity).
 
-Registers the AIStatus hooks in Antigravity's global hooks file, the AIStatus
+Registers the agentbarOS hooks in Antigravity's global hooks file, the agentbarOS
 statusLine in the Antigravity CLI settings, and copies both scripts into the
 provider's state dir. Implements the setup contract in docs/ARCHITECTURE.md
 section 2:
@@ -213,7 +213,7 @@ def hook_set_state(root):
 
 
 def install_hook_set(root):
-    # A different value under our key is an older AIStatus/GeminiStatus layout
+    # A different value under our key is an older agentbarOS/GeminiStatus layout
     # (e.g. the grouped one agy rejects): it is replaced, other sets are kept.
     root = copy.deepcopy(root)
     root[HOOK_KEY] = desired_hook_set()
@@ -299,19 +299,19 @@ def plan_install():
             actions.append(action(
                 "script", os.path.join(state_dir(), name),
                 "create" if state == "missing" else "update",
-                ("copy the AIStatus %s script" if state == "missing"
-                 else "refresh the outdated AIStatus %s script") % name[:-3],
+                ("copy the agentbarOS %s script" if state == "missing"
+                 else "refresh the outdated agentbarOS %s script") % name[:-3],
                 source_script(name)))
-    hook_desc = ("register the AIStatus hooks (6 events: CLI, IDE and app)"
+    hook_desc = ("register the agentbarOS hooks (6 events: CLI, IDE and app)"
                  if hook_set_state(hooks_root) == "missing"
-                 else "update the AIStatus hooks to the current layout")
+                 else "update the agentbarOS hooks to the current layout")
     for a in (config_action(hooks_path, hooks_root, install_hook_set(hooks_root), hook_desc),
               config_action(cli_path, cli_root, install_statusline(cli_root),
-                            "set the AIStatus statusLine (stacked with the default one)")):
+                            "set the agentbarOS statusLine (stacked with the default one)")):
         if a:
             actions.append(a)
     if statusline_state(cli_root) == "foreign":
-        notes.append("%s already has its own statusLine: kept as is. AIStatus still "
+        notes.append("%s already has its own statusLine: kept as is. agentbarOS still "
                      "works through the hooks and the agy CLI." % tilde(cli_path))
     return actions, notes
 
@@ -319,8 +319,8 @@ def plan_install():
 def plan_uninstall(purge):
     actions = []
     for path, remove, desc in (
-            (hooks_file(), uninstall_hook_set, "remove the AIStatus hooks"),
-            (cli_settings_file(), uninstall_statusline, "remove the AIStatus statusLine")):
+            (hooks_file(), uninstall_hook_set, "remove the agentbarOS hooks"),
+            (cli_settings_file(), uninstall_statusline, "remove the agentbarOS statusLine")):
         if os.path.lexists(path):
             root = read_json_object(path)
             a = config_action(path, root, remove(root), desc)
@@ -330,13 +330,13 @@ def plan_uninstall(purge):
     if purge:
         if os.path.lexists(sdir):
             actions.append(action("remove", sdir, "remove",
-                                  "remove the AIStatus state dir with its session data"))
+                                  "remove the agentbarOS state dir with its session data"))
     else:
         for name in SCRIPTS:
             p = os.path.join(sdir, name)
             if os.path.lexists(p):
                 actions.append(action("remove", p, "remove",
-                                      "remove the copied AIStatus %s script" % name[:-3]))
+                                      "remove the copied agentbarOS %s script" % name[:-3]))
     return actions
 
 
@@ -407,7 +407,7 @@ def cmd_status(_args):
     hooks_root = read_json_object(hooks_path)
     cli_root = read_json_object(cli_path)
     items = [{"path": os.path.join(state_dir(), name),
-              "description": "AIStatus %s script" % name[:-3],
+              "description": "agentbarOS %s script" % name[:-3],
               "state": script_state(name)} for name in SCRIPTS]
     items.append({"path": hooks_path, "description": "Antigravity hooks (gemini-status)",
                   "state": hook_set_state(hooks_root)})

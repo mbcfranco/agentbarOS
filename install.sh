@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs AIStatus, the menu bar app for Claude Code, Gemini (Antigravity),
+# Installs agentbarOS, the menu bar app for Claude Code, Gemini (Antigravity),
 # Codex and Cursor. The app's first-run window then sets up each tool you use
 # (its hooks and statusLine), through Providers/<Name>/setup.py.
 set -euo pipefail
@@ -8,11 +8,11 @@ usage() {
   cat <<'EOF'
 Usage: ./install.sh [options]
 
-  (no option)        build, install /Applications/AIStatus.app and open it
-  --autostart        also start AIStatus on login (LaunchAgent
+  (no option)        build, install /Applications/agentbarOS.app and open it
+  --autostart        also start agentbarOS on login (LaunchAgent
                      io.github.mbcfranco.aistatus)
   --uninstall        remove the app and its LaunchAgent, and remove the
-                     AIStatus hooks/statusLine from every tool
+                     agentbarOS hooks/statusLine from every tool
   --keep-hooks       with --uninstall: leave the tools' hooks in place
   --migrate-legacy   turn off the LaunchAgents of the older standalone apps
                      (local.aistatus, local.claudebar, local.geminibar,
@@ -54,8 +54,11 @@ fi
 
 cd "$(dirname "$0")"
 
-APP="AIStatus.app"
+APP="agentbarOS.app"
 INSTALLED="/Applications/$APP"
+# The app was called AIStatus before: its copy goes away on install/uninstall.
+OLD_APP="AIStatus.app"
+OLD_INSTALLED="/Applications/$OLD_APP"
 LABEL="io.github.mbcfranco.aistatus"
 AGENTS="$HOME/Library/LaunchAgents"
 AGENT="$AGENTS/$LABEL.plist"
@@ -112,7 +115,7 @@ legacy_step() {
   fi
   if [ "$MIGRATE" = "0" ]; then
     say "  found LaunchAgents of the older standalone apps: ${found[*]}"
-    say "  they may still run next to AIStatus. Turn them off (files are kept) with:"
+    say "  they may still run next to agentbarOS. Turn them off (files are kept) with:"
     say "    ./install.sh --migrate-legacy"
     return 0
   fi
@@ -155,7 +158,7 @@ fi
 # ------------------------------------------------------------------ uninstall
 
 if [ "$UNINSTALL" = "1" ]; then
-  say "Removing AIStatus."
+  say "Removing agentbarOS."
 
   step "1/3  LaunchAgent $LABEL"
   if [ -f "$AGENT" ]; then
@@ -167,7 +170,9 @@ if [ "$UNINSTALL" = "1" ]; then
   fi
 
   step "2/3  App"
-  sys_run pkill -f "$APP/Contents/MacOS/AIStatus" 2>/dev/null || true
+  sys_run pkill -f "$APP/Contents/MacOS/agentbarOS" 2>/dev/null || true
+  sys_run pkill -f "$OLD_APP/Contents/MacOS/AIStatus" 2>/dev/null || true
+  [ -d "$OLD_INSTALLED" ] && sys_run rm -rf "$OLD_INSTALLED"
   if [ -d "$INSTALLED" ]; then
     sys_run rm -rf "$INSTALLED"
     sys_done_say "  $INSTALLED removed"
@@ -194,18 +199,18 @@ fi
 
 # -------------------------------------------------------------------- install
 
-say "Installing AIStatus."
+say "Installing agentbarOS."
 
 step "1/5  Prerequisites"
 MACOS="$(sw_vers -productVersion)"
-[ "${MACOS%%.*}" -ge 13 ] || die "macOS $MACOS: AIStatus needs macOS 13 or newer."
+[ "${MACOS%%.*}" -ge 13 ] || die "macOS $MACOS: agentbarOS needs macOS 13 or newer."
 say "  macOS $MACOS"
 command -v swiftc >/dev/null || die "swiftc not found. Run: xcode-select --install"
 say "  swiftc"
 [ -n "$PY" ] || die "python3 not found. Run: xcode-select --install"
 say "  python3 ($PY)"
 if [ ! -f build.sh ] || [ ! -f "$LABEL.plist" ]; then
-  die "Run ./install.sh from the AIStatus repository."
+  die "Run ./install.sh from the agentbarOS repository."
 fi
 
 step "2/5  Older standalone apps"
@@ -220,7 +225,12 @@ else
 fi
 
 step "4/5  Install to /Applications"
-sys_run pkill -f "$APP/Contents/MacOS/AIStatus" 2>/dev/null || true
+sys_run pkill -f "$APP/Contents/MacOS/agentbarOS" 2>/dev/null || true
+sys_run pkill -f "$OLD_APP/Contents/MacOS/AIStatus" 2>/dev/null || true
+if [ -d "$OLD_INSTALLED" ]; then
+  sys_run rm -rf "$OLD_INSTALLED"
+  sys_done_say "  removed the old $OLD_INSTALLED"
+fi
 sys_run rm -rf "$INSTALLED"
 sys_run cp -R "$APP" /Applications/
 sys_done_say "  $INSTALLED"
@@ -232,7 +242,7 @@ if [ "$AUTOSTART" = "1" ]; then
   sys_run launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   sys_run launchctl enable "$DOMAIN/$LABEL"
   sys_run launchctl bootstrap "$DOMAIN" "$AGENT"
-  sys_done_say "  LaunchAgent $LABEL loaded (starts AIStatus now and on login)"
+  sys_done_say "  LaunchAgent $LABEL loaded (starts agentbarOS now and on login)"
 elif [ -f "$AGENT" ]; then
   say "  LaunchAgent $LABEL already installed: left as is"
   sys_run open "$INSTALLED"
@@ -242,5 +252,5 @@ else
 fi
 
 say ""
-say "Done. AIStatus is in the menu bar (no Dock icon); its first-run window sets"
+say "Done. agentbarOS is in the menu bar (no Dock icon); its first-run window sets"
 say "up the tools you use. Undo with: ./install.sh --uninstall"

@@ -1,10 +1,10 @@
 // SettingsView.swift
 //
-// AIStatus Settings (the gear in the panel):
+// agentbarOS Settings (the gear in the panel):
 //   Tools     enable / disable each provider; set up or remove its hooks via
 //             setup.py, always showing the plan and asking to confirm first
 //   Menu bar  which enabled providers are pinned
-//   About     version, project page, privacy, credits
+//   About     version, project page, privacy
 
 import AppKit
 import Combine
@@ -12,26 +12,44 @@ import SwiftUI
 
 enum AppInfo {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
-    static let projectURL = URL(string: "https://github.com/mbcfranco/ai-status")!
-    static let claudeStatusURL = URL(string: "https://github.com/rafahsilvestre/ClaudeStatus")!
+    static let projectURL = URL(string: "https://github.com/mbcfranco/agentbarOS")!
 }
 
-struct SettingsView: View {
-    @ObservedObject var hub: Hub
-    @StateObject private var model = SettingsModel()
+/// Settings tabs, each hosted on its own in the toolbar-style Settings
+/// window (see AppWindows.showSettings), the same layout as native apps.
+enum SettingsTab: String, CaseIterable {
+    case tools, menuBar, about
 
-    var body: some View {
-        TabView {
-            ToolsTab(hub: hub, model: model)
-                .tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
-            MenuBarTab(hub: hub)
-                .tabItem { Label("Menu bar", systemImage: "menubar.rectangle") }
-            AboutTab()
-                .tabItem { Label("About", systemImage: "info.circle") }
+    var title: String {
+        switch self {
+        case .tools:   return "Tools"
+        case .menuBar: return "Menu Bar"
+        case .about:   return "About"
         }
-        .padding(12)
-        .frame(width: 560, height: 520)
-        .task { await model.load() }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tools:   return "wrench.and.screwdriver"
+        case .menuBar: return "menubar.rectangle"
+        case .about:   return "info.circle"
+        }
+    }
+
+    var size: CGSize {
+        switch self {
+        case .tools:   return CGSize(width: 580, height: 560)
+        case .menuBar: return CGSize(width: 580, height: 330)
+        case .about:   return CGSize(width: 580, height: 400)
+        }
+    }
+
+    @MainActor @ViewBuilder func view(hub: Hub, model: SettingsModel) -> some View {
+        switch self {
+        case .tools:   ToolsTab(hub: hub, model: model)
+        case .menuBar: MenuBarTab(hub: hub)
+        case .about:   AboutTab()
+        }
     }
 }
 
@@ -53,29 +71,32 @@ final class SettingsModel: ObservableObject {
 
 // MARK: - Tools
 
-private struct ToolsTab: View {
+struct ToolsTab: View {
     @ObservedObject var hub: Hub
     let model: SettingsModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Enabled tools appear in the panel and can be pinned to the menu bar. A disabled tool costs nothing: AIStatus stops reading it. Setting up hooks changes the tool's own settings files; you always see the plan first.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        Form {
+            Section {
                 ForEach(ProviderID.allCases) { id in
                     ToolSettingsRow(hub: hub, setup: model.setups[id]!)
                 }
+            } footer: {
+                Text("Enabled tools appear in the panel and can be pinned to the menu bar. A disabled tool costs nothing: agentbarOS stops reading it. Setting up hooks changes the tool's own settings files; you always see the plan first.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
                 HStack {
+                    Text("Setup assistant")
                     Spacer()
-                    Button("Run the setup assistant again…") { AppWindows.shared.showOnboarding() }
-                        .buttonStyle(.link)
-                        .font(.caption)
+                    Button("Open…") { AppWindows.shared.showOnboarding() }
                 }
             }
-            .padding(8)
         }
+        .formStyle(.grouped)
+        .task { await model.load() }
     }
 }
 
@@ -86,28 +107,34 @@ private struct ToolSettingsRow: View {
     @State private var pending: SetupCommand?
 
     var body: some View {
-        SetupCard {
-            HStack(alignment: .firstTextBaseline) {
-                Toggle(isOn: Binding(get: { hub.isEnabled(setup.id) },
-                                     set: { hub.setEnabled(setup.id, $0) })) {
-                    Text(setup.id.displayName).font(.body.weight(.medium))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(setup.id.displayName)
+                    Text(setup.detectText)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .lineLimit(2).truncationMode(.middle)
+                    if !setup.statusText.isEmpty {
+                        Text(setup.statusText).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(!setup.linked)
                 Spacer()
                 if setup.busy != nil { ProgressView().controlSize(.small) }
-                Button("Set up…") { ask(.install) }
-                    .disabled(!setup.available || setup.busy != nil || pending != nil)
-                Button("Remove hooks…") { ask(.uninstall) }
-                    .disabled(!setup.available || setup.busy != nil || pending != nil)
-            }
-            Text(setup.detectText)
-                .font(.caption).foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(2).truncationMode(.middle)
-            if !setup.statusText.isEmpty {
-                Text(setup.statusText).font(.caption).foregroundStyle(.secondary)
+                Menu("Hooks") {
+                    Button("Set Up…") { ask(.install) }
+                        .disabled(!setup.available || setup.busy != nil || pending != nil)
+                    Button("Remove…") { ask(.uninstall) }
+                        .disabled(!setup.available || setup.busy != nil || pending != nil)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(!setup.available)
+                Toggle("", isOn: Binding(get: { hub.isEnabled(setup.id) },
+                                         set: { hub.setEnabled(setup.id, $0) }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(!setup.linked)
             }
             if let p = pending {
                 Divider()
@@ -117,6 +144,7 @@ private struct ToolSettingsRow: View {
                 ActionResultView(action: a)
             }
         }
+        .padding(.vertical, 2)
     }
 
     private func ask(_ command: SetupCommand) {
@@ -130,7 +158,7 @@ private struct ToolSettingsRow: View {
             HStack {
                 Spacer()
                 Button("Cancel") { pending = nil }
-                Button("Set up") {
+                Button("Set Up") {
                     pending = nil
                     Task { await setup.apply(.install) }
                 }
@@ -142,7 +170,7 @@ private struct ToolSettingsRow: View {
             HStack {
                 Spacer()
                 Button("Cancel") { pending = nil }
-                Button("Remove hooks") {
+                Button("Remove Hooks") {
                     pending = nil
                     Task { await setup.apply(.uninstall) }
                 }
@@ -160,10 +188,10 @@ private struct ToolSettingsRow: View {
         } else if let s = setup.status, !s.ok {
             ErrorText(message: s.error ?? "Could not read the setup state.")
         } else if setup.ourItems.isEmpty {
-            Text("AIStatus has nothing installed for \(setup.id.displayName).")
+            Text("agentbarOS has nothing installed for \(setup.id.displayName).")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
-            Text("Remove hooks will remove only what AIStatus added")
+            Text("Remove hooks will remove only what agentbarOS added")
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             StatusItemsView(items: setup.ourItems)
             if !setup.foreignItems.isEmpty {
@@ -179,76 +207,71 @@ private struct ToolSettingsRow: View {
 
 // MARK: - Menu bar
 
-private struct MenuBarTab: View {
+struct MenuBarTab: View {
     @ObservedObject var hub: Hub
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Form {
             if hub.enabled.isEmpty {
-                Text("No tools enabled. Turn one on in Tools first.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Section {
+                    Text("No tools enabled. Turn one on in Tools first.")
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                Text("Pinned tools are shown side by side in the menu bar, always in the order Claude, Gemini, Codex, Cursor. An unpinned tool with a session waiting for you adds a small orange dot.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                SetupCard {
+                Section {
                     ForEach(hub.enabled) { id in
                         let pinned = hub.isOnBar(id)
-                        Toggle(isOn: Binding(get: { pinned }, set: { _ in hub.toggleOnBar(id) })) {
-                            Text(id.displayName)
-                        }
-                        .toggleStyle(.checkbox)
-                        .disabled(pinned && hub.slots.count == 1)
+                        Toggle(id.displayName, isOn: Binding(get: { pinned },
+                                                             set: { _ in hub.toggleOnBar(id) }))
+                            .toggleStyle(.switch)
+                            .disabled(pinned && hub.slots.count == 1)
                     }
-                }
-                if hub.enabled.count > 1 {
-                    Text("At least one tool stays on the menu bar.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                } header: {
+                    Text("Show in the menu bar")
+                } footer: {
+                    Text("Pinned tools sit side by side, always in the order Claude, Gemini, Codex, Cursor. An unpinned tool with a session waiting for you adds a small orange dot. At least one tool stays on the menu bar.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer()
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .formStyle(.grouped)
     }
 }
 
 // MARK: - About
 
-private struct AboutTab: View {
+struct AboutTab: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("AIStatus").font(.title2.weight(.semibold))
-                    Text("Version \(AppInfo.version)").font(.caption).foregroundStyle(.secondary)
-                }
-                Text("The status of your AI coding tools (Claude Code, Gemini, Codex and Cursor) in one menu bar item.")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                Link("github.com/mbcfranco/ai-status", destination: AppInfo.projectURL)
-                    .font(.callout)
-
-                SetupCard {
-                    Text("Privacy").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("AIStatus makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")
-                        .font(.caption)
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 72, height: 72)
+            Text("agentbarOS").font(.title2.weight(.semibold))
+            Text("Version \(AppInfo.version)").font(.callout).foregroundStyle(.secondary)
+            Text("The status of your AI coding tools in one menu bar item.")
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            Link("github.com/mbcfranco/agentbarOS", destination: AppInfo.projectURL)
+            GroupBox {
+                Label {
+                    Text("agentbarOS makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")
+                        .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "lock.shield").foregroundStyle(.secondary)
                 }
-                SetupCard {
-                    Text("Credits").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("The Claude provider is based on ClaudeStatus by Rafael Silvestre (MIT License).")
-                        .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Link("github.com/rafahsilvestre/ClaudeStatus", destination: AppInfo.claudeStatusURL)
-                        .font(.caption)
-                }
-                Text("Open source under the MIT License.")
-                    .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
             }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+            Spacer(minLength: 0)
+            Text("Open source under the MIT License.")
+                .font(.caption).foregroundStyle(.secondary)
         }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

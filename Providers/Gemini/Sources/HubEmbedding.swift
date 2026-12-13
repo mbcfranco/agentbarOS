@@ -1,9 +1,9 @@
 // HubEmbedding.swift
 //
-// Only compiled when this project is built as a module of the unified AIStatus
+// Only compiled when this project is built as a module of the unified agentbarOS
 // app (`-D EMBEDDED`). The standalone app never sees this file's symbols.
 //
-// AIStatus shows ONE menu bar item for Claude, Gemini and Codex. To pick which
+// agentbarOS shows ONE menu bar item for Claude, Gemini and Codex. To pick which
 // provider owns the item it needs a small, stable summary of each one, and the
 // provider's own bar image (so every provider keeps drawing itself exactly as
 // its standalone app does).

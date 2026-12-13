@@ -1,6 +1,6 @@
-"""Static security-invariant tests for the Claude Code provider of AIStatus.
+"""Static security-invariant tests for the Claude Code provider of agentbarOS.
 
-AIStatus promises no network calls of its own, no tokens, no Keychain and no
+agentbarOS promises no network calls of its own, no tokens, no Keychain and no
 reading of auth files. For Claude Code, usage comes from `claude -p /usage`,
 the statusLine payload and hooks, never from the OAuth credentials Claude
 Code keeps in the Keychain (or in ~/.claude/.credentials.json elsewhere).

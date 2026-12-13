@@ -1,9 +1,9 @@
 // HubEmbedding.swift
 //
-// Only compiled when this project is built as a module of the unified AIStatus
+// Only compiled when this project is built as a module of the unified agentbarOS
 // app (`-D EMBEDDED`). A standalone build never sees this file's symbols.
 //
-// AIStatus shows ONE menu bar item for Claude, Gemini and Codex. To pick which
+// agentbarOS shows ONE menu bar item for Claude, Gemini and Codex. To pick which
 // provider owns the item it needs a small summary of each one, and the bar
 // image the provider draws itself -- so each one keeps looking exactly as it
 // did as a standalone app.
@@ -40,7 +40,8 @@ extension Store {
 
     /// The same image the standalone app puts in the menu bar.
     public func hubBarImage() -> NSImage {
-        MenuIcon.image(state: headline, lines: menuLines, phase: pulse.phase)
+        MenuIcon.image(state: headline, lines: menuLines, phase: pulse.phase,
+                       tint: menuBarTint)
     }
 
     /// Fires on any change that can alter the snapshot or the image, including

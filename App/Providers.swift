@@ -1,6 +1,6 @@
 // Providers.swift
 //
-// The provider registry: which tools AIStatus knows (ProviderID), which ones
+// The provider registry: which tools agentbarOS knows (ProviderID), which ones
 // the user enabled, and the runtime wrapper the app holds for each enabled
 // one. No provider module is imported here (that happens only in
 // ProviderFactory.swift), so the rules below compile alone in the unit tests.
@@ -12,7 +12,7 @@ import SwiftUI
 
 // MARK: - Provider ids
 
-/// Every tool AIStatus can show. The case order is the fixed bar order:
+/// Every tool agentbarOS can show. The case order is the fixed bar order:
 /// Claude, Gemini, Codex, Cursor.
 enum ProviderID: String, CaseIterable, Identifiable, Codable {
     case claude, gemini, codex, cursor

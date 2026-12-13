@@ -2,11 +2,11 @@
 
 ## Scope
 
-AIStatus is a personal macOS menu bar utility built from source. Everything runs locally on your Mac with no external telemetry, no bundled binaries, and no third-party dependencies.
+agentbarOS is a personal macOS menu bar utility built from source. Everything runs locally on your Mac with no external telemetry, no bundled binaries, and no third-party dependencies.
 
 ## Security model
 
-AIStatus is designed to stay small enough to audit in one sitting:
+agentbarOS is designed to stay small enough to audit in one sitting:
 
 - **No network access of its own.** No `URLSession`, `CFNetwork`, `Network`
   framework, `urllib`, `http`, or `socket`. Usage limits come from each tool's
@@ -44,7 +44,7 @@ CI (`.github/workflows/ci.yml` and `.github/workflows/codeql.yml`) enforces:
   SHA-pinned workflows; no tracked binaries; no personal paths, e-mail
   addresses, or token formats in tracked files.
 - Mach-O binary audit (`nm` + `strings`) verifying no Keychain or network
-  symbols exist in the compiled `AIStatus.app`.
+  symbols exist in the compiled `agentbarOS.app`.
 - ShellCheck on every shell script, gitleaks secret scanning, and GitHub CodeQL
   analysis on Python scripts and workflow definitions.
 

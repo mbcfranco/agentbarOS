@@ -1,6 +1,6 @@
 // ClaudeBarLocal.swift
 //
-// The Claude provider of AIStatus: Claude Code in the menu bar.
+// The Claude provider of agentbarOS: Claude Code in the menu bar.
 //
 // Four sources, from the most live to the most stubborn:
 //
@@ -59,7 +59,7 @@
 //     -- fixed, so it is a single folder, created once.
 //   - never decides permissions (you approve, in the terminal)
 //
-// Built by AIStatus's build.sh. Requires macOS 13+.
+// Built by agentbarOS's build.sh. Requires macOS 13+.
 
 import Foundation
 import SwiftUI
@@ -168,20 +168,6 @@ extension NSColor {
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 1.00, green: 0.45, blue: 0.39, alpha: 1)
             : NSColor(srgbRed: 0.72, green: 0.08, blue: 0.05, alpha: 1)
-    }
-
-    /// Background of the critical-limit badge.
-    ///
-    /// It can be saturated precisely because it is a background: what needs
-    /// contrast against the wallpaper is the whole badge, a solid block, and
-    /// the white text on top only needs contrast against it. This solves the
-    /// problem `barCritical` only softens -- red text still depends on luck
-    /// with the wallpaper, and at small sizes (the two lines of the "both"
-    /// mode, 8.5pt) the luck gets worse.
-    static let barBadge = NSColor(name: "barBadge") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.86, green: 0.21, blue: 0.17, alpha: 1)
-            : NSColor(srgbRed: 0.76, green: 0.11, blue: 0.09, alpha: 1)
     }
 
     /// Percentage with old data (see `Usage.isStale`).
@@ -925,13 +911,10 @@ enum ClaudeCLI {
 
 // MARK: - Store
 
-/// One menu bar text line, already resolved: what to write, in which color,
-/// and whether it goes inside a badge (and what its background color is).
+/// One menu bar text line, already resolved: what to write and in which color.
 struct BarLine {
     let text: String
-    let color: NSColor
-    /// Badge background. Nil = plain text over the wallpaper.
-    let badge: NSColor?
+    var color: NSColor
 }
 
 /// An account with its usage already resolved -- one of these per panel card.
@@ -1140,8 +1123,11 @@ public final class Store: ObservableObject {
         if Settings.shared.barAccount == Settings.barAccountBoth, multiAccount {
             return visibleAccounts.compactMap { line(for: $0, report: report, showTag: true) }
         }
-        guard let entry = barEntry else { return [] }
-        return [line(for: entry, report: report, showTag: multiAccount)].compactMap { $0 }
+        guard let entry = barEntry,
+              var single = line(for: entry, report: report, showTag: multiAccount) else { return [] }
+        // One line reads as one unit with the robot: same color for both.
+        single.color = menuBarTint
+        return [single]
     }
 
     /// One bar line. Nil when nothing is left to write -- a rolled-over limit
@@ -1176,8 +1162,7 @@ public final class Store: ObservableObject {
         }
         guard !text.isEmpty else { return nil }
         if showTag { text = "\(entry.account.tag) \(text)" }
-        let look = emphasis(for: usage)
-        return BarLine(text: text, color: look.color, badge: look.badge)
+        return BarLine(text: text, color: lineColor(for: usage))
     }
 
     private func percentText(_ usage: Usage) -> String {
@@ -1206,40 +1191,61 @@ public final class Store: ObservableObject {
         return "\(tilde)\(Int(secs / 3600))h\(String(format: "%02d", Int(secs.truncatingRemainder(dividingBy: 3600) / 60)))"
     }
 
-    /// How that line shows in the bar. The default is `labelColor` -- a calm
-    /// number must behave like any other bar item; emphasis is reserved for
-    /// when the limit is close to hurting.
-    ///
-    /// A session waiting for a decision does not count here: the robot signals
-    /// that, turning orange and blinking. Emphasizing the number too would cost
-    /// the only data it carries -- the percentage would start lying about the
-    /// usage severity precisely when it is high.
+    /// Color of one account's line when the bar stacks several of them: each
+    /// line keeps its own severity, so the one that hurts stays visible. A
+    /// single line takes `menuBarTint` instead (see `menuLines`).
     ///
     /// Old data never gets emphasis: an alert about a frozen number alarms
     /// about a state that may no longer exist.
-    private func emphasis(for usage: Usage) -> (color: NSColor, badge: NSColor?) {
-        if usage.isStale { return (.barStale, nil) }
-        guard let five = usage.fiveHour, !five.rolledOver else { return (.labelColor, nil) }
-
-        switch Settings.shared.barEmphasis {
-        case .plain:
-            return (.labelColor, nil)
-        case .tint:
-            switch five.severity {
-            case .critical: return (.barCritical, nil)
-            case .warning:  return (.systemOrange, nil)
-            case .normal:   return (.labelColor, nil)
-            }
-        case .badge:
-            // Badge only when critical. Two solid colors in the bar at once
-            // would compete, and orange text is already readable -- it has
-            // high luminance, exactly what red lacks.
-            switch five.severity {
-            case .critical: return (.white, .barBadge)
-            case .warning:  return (.systemOrange, nil)
-            case .normal:   return (.labelColor, nil)
-            }
+    private func lineColor(for usage: Usage) -> NSColor {
+        if usage.isStale { return .barStale }
+        switch liveSeverity(usage) {
+        case .critical?: return .barCritical
+        case .warning?:  return .systemOrange
+        default:         return .labelColor
         }
+    }
+
+    /// The 5h severity that may color the bar: nil when the data is old or the
+    /// window already rolled over.
+    private func liveSeverity(_ usage: Usage) -> Severity? {
+        guard !usage.isStale, let five = usage.fiveHour, !five.rolledOver else { return nil }
+        return five.severity
+    }
+
+    /// Usages behind what the bar shows: every visible account in "all" mode,
+    /// otherwise the one account the bar follows.
+    private var barUsages: [Usage] {
+        if Settings.shared.barAccount == Settings.barAccountBoth, multiAccount {
+            return visibleAccounts.map(\.usage)
+        }
+        return barEntry.map { [$0.usage] } ?? []
+    }
+
+    /// One color for the robot AND its number, the same pattern as the other
+    /// providers (GeminiStatus is the reference): they read as one unit.
+    /// Precedence: critical quota (>=85%) > warning quota (>=60%) or waiting
+    /// session (orange) > done session (green) > stale quota > labelColor.
+    var menuBarTint: NSColor {
+        let usages = barUsages
+        let severities = usages.compactMap(liveSeverity)
+        let worst: Severity? = severities.contains(.critical) ? .critical
+            : severities.contains(.warning) ? .warning : nil
+        let mode = Settings.shared.barMode
+        let showsQuota = mode == .percent || mode == .percentAndReset
+        let stale = showsQuota && !usages.isEmpty && usages.allSatisfy(\.isStale)
+        return Self.resolveBarTint(sessionState: headline, quotaSeverity: worst, isStale: stale)
+    }
+
+    static func resolveBarTint(sessionState: SessionState, quotaSeverity: Severity?,
+                               isStale: Bool) -> NSColor {
+        if !isStale, quotaSeverity == .critical { return .barCritical }
+        if (!isStale && quotaSeverity == .warning) || sessionState == .waiting {
+            return .systemOrange
+        }
+        if sessionState == .done { return .systemGreen }
+        if isStale { return .barStale }
+        return .labelColor
     }
 
     private func tick() {
@@ -2570,35 +2576,14 @@ enum BarMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// How the menu bar signals a high limit.
-///
-/// The problem is that the background there is the wallpaper, not a
-/// controlled surface: colored text depends on luck with whatever is behind
-/// it. `.badge` solves it by bringing its own background -- it is the only one
-/// that guarantees contrast over any wallpaper, and that is why it is the
-/// default.
-enum BarEmphasis: String, CaseIterable, Identifiable {
-    case badge, tint, plain
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .badge: return "Highlight: badge"
-        case .tint:  return "Highlight: colored number"
-        case .plain: return "Highlight: none"
-        }
-    }
-}
-
 /// The only thing this provider writes to disk, and not in `~/.claude`:
-/// UserDefaults (in AIStatus, the io.github.mbcfranco.aistatus.claude suite).
+/// UserDefaults (in agentbarOS, the io.github.mbcfranco.aistatus.claude suite).
 /// Display preferences must survive a relaunch; nothing else is persisted, and
 /// none of these keys touch usage data or credentials.
 final class Settings: ObservableObject {
     static let shared = Settings()
     #if EMBEDDED
-    // Inside the unified app (AIStatus) each provider keeps its preferences in
+    // Inside the unified app (agentbarOS) each provider keeps its preferences in
     // its own domain, without colliding with the others.
     private let store = UserDefaults(suiteName: "io.github.mbcfranco.aistatus.claude") ?? .standard
     #else
@@ -2613,11 +2598,6 @@ final class Settings: ObservableObject {
     /// account id -- which only exists at runtime and does not fit an enum.
     @Published var barAccount: String {
         didSet { store.set(barAccount, forKey: "barAccount") }
-    }
-
-    /// How a high limit shows in the menu bar. See BarEmphasis.
-    @Published var barEmphasis: BarEmphasis {
-        didSet { store.set(barEmphasis.rawValue, forKey: "barEmphasis") }
     }
 
     /// Letter and name the machine's owner gave each account, by id.
@@ -2691,7 +2671,6 @@ final class Settings: ObservableObject {
         // mode became when the count left the bar.
         barMode = BarMode(rawValue: store.string(forKey: "barMode") ?? "") ?? .percent
         barAccount = store.string(forKey: "barAccount") ?? Settings.barAccountActive
-        barEmphasis = BarEmphasis(rawValue: store.string(forKey: "barEmphasis") ?? "") ?? .badge
         accountTags = store.dictionary(forKey: "accountTags") as? [String: String] ?? [:]
         accountNames = store.dictionary(forKey: "accountNames") as? [String: String] ?? [:]
         selectedAccount = store.string(forKey: "selectedAccount")
@@ -2777,8 +2756,6 @@ enum MenuIcon {
     static let height: CGFloat = 18
     private static let robotWidth: CGFloat = 14
     private static let gap: CGFloat = 4.5
-    /// Breathing room between the text and the badge edge.
-    private static let badgePadding: CGFloat = 3.5
 
     /// Monospaced digits so the percentage does not change width on every
     /// percentage point -- the whole item would jitter in the menu bar.
@@ -2791,21 +2768,19 @@ enum MenuIcon {
     /// stack two pieces of information (battery with percentage, for example).
     private static let stackedFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
 
-    static func image(state: SessionState, lines: [BarLine], phase: Double) -> NSImage {
+    /// `tint` colors the robot; nil keeps the session color (`state.barTint`).
+    static func image(state: SessionState, lines: [BarLine], phase: Double,
+                      tint: NSColor? = nil) -> NSImage {
         let face = lines.count > 1 ? stackedFont : font
         let labels = lines.map {
             NSAttributedString(string: $0.text,
                                attributes: [.font: face, .foregroundColor: $0.color])
         }
-        // The badge grows sideways; the item width has to account for that, or
-        // the background would be cut at the NSImage edge.
-        let hasBadge = lines.contains { $0.badge != nil }
         let textWidth = labels.map { ceil($0.size().width) }.max() ?? 0
-        let boxWidth = textWidth > 0 ? textWidth + (hasBadge ? badgePadding * 2 : 0) : 0
-        let width = robotWidth + (boxWidth > 0 ? gap + boxWidth : 0)
+        let width = robotWidth + (textWidth > 0 ? gap + textWidth : 0)
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            drawRobot(state: state, phase: phase)
+            drawRobot(state: state, phase: phase, tint: tint ?? state.barTint)
             // The height is split into as many bands as there are lines, and
             // each is centered within its band -- by cap height, not line
             // height: that is what lines "54%" up with the neighbors' text in
@@ -2816,20 +2791,7 @@ enum MenuIcon {
                 // Top to bottom: the first account is the first line.
                 let bottom = height - band * CGFloat(index + 1)
                 let baseline = bottom + (band - face.capHeight) / 2
-                var x = robotWidth + gap
-                if hasBadge { x += badgePadding }
-
-                if let badge = lines[index].badge {
-                    // Badge height: the cap height plus some room, never
-                    // touching the band edge -- two stacked badges need a hairline
-                    // between them so they do not read as a single block.
-                    let boxH = min(band - 1, face.capHeight + 5)
-                    let boxW = ceil(label.size().width) + badgePadding * 2
-                    let box = NSRect(x: x - badgePadding, y: bottom + (band - boxH) / 2,
-                                     width: boxW, height: boxH)
-                    badge.setFill()
-                    NSBezierPath(roundedRect: box, xRadius: 2.5, yRadius: 2.5).fill()
-                }
+                let x = robotWidth + gap
                 label.draw(at: NSPoint(x: x, y: baseline + face.descender))
             }
             return true
@@ -2849,8 +2811,7 @@ enum MenuIcon {
     ///
     /// Eyes and slits are cut out (`.clear`), not drawn on top. At 18pt a
     /// half-point stroke becomes a smudge; a hole in a solid stays readable.
-    private static func drawRobot(state: SessionState, phase: Double) {
-        let tint = state.barTint
+    private static func drawRobot(state: SessionState, phase: Double, tint: NSColor) {
         let bodyW: CGFloat = 10.6
         let bodyH: CGFloat = 11.2
         let nub = bodyW * 0.126            // how far each side stub sticks out
@@ -3323,12 +3284,12 @@ struct Card<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
             )
     }
 }
@@ -3742,11 +3703,10 @@ struct AccountSelectorBar: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 4)
+            .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Color.primary.opacity(pillHover ? 0.13 : 0.06)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(pillHover ? 0.22 : 0.12)))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(pillHover ? 0.09 : 0)))
             .onHover { pillHover = $0 }
             .animation(.easeOut(duration: 0.12), value: pillHover)
             .help(store.selectedEntry?.account.email ?? "All accounts")
@@ -3773,8 +3733,10 @@ public struct PanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(nsImage: MenuIcon.image(state: store.headline, lines: [],
-                                              phase: store.pulse.phase))
+                // Static monochrome brand mark, as in the other providers'
+                // headers: only the menu bar item changes color and moves.
+                Image(nsImage: MenuIcon.image(state: .idle, lines: [], phase: 0,
+                                              tint: .labelColor))
                     .renderingMode(.original)
                 Text("Claude Code").font(.headline)
                 Spacer()
@@ -3837,14 +3799,14 @@ public struct PanelView: View {
                 }
                 menuBarModeMenu
                 Spacer(minLength: 6)
-                // Icon only (tooltip "Quit AIStatus"): with text, next to an
+                // Icon only (tooltip "Quit agentbarOS"): with text, next to an
                 // account name, the label turned into "…".
                 Button { NSApplication.shared.terminate(nil) } label: {
                     Image(systemName: "power")
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Quit AIStatus")
+                .help("Quit agentbarOS")
                 .fixedSize()
             }
             .buttonStyle(.borderless)
@@ -3866,18 +3828,6 @@ public struct PanelView: View {
                             Label(mode.label, systemImage: "checkmark")
                         } else {
                             Text(mode.label)
-                        }
-                    }
-                }
-            }
-            Divider()
-            Section("High limit highlight") {
-                ForEach(BarEmphasis.allCases) { option in
-                    Button { settings.barEmphasis = option } label: {
-                        if option == settings.barEmphasis {
-                            Label(option.label, systemImage: "checkmark")
-                        } else {
-                            Text(option.label)
                         }
                     }
                 }
@@ -3960,7 +3910,8 @@ struct MenuBarLabel: View {
         // throws away the state colors.
         Image(nsImage: MenuIcon.image(state: store.headline,
                                       lines: store.menuLines,
-                                      phase: pulse.phase))
+                                      phase: pulse.phase,
+                                      tint: store.menuBarTint))
             .renderingMode(.original)
     }
 }

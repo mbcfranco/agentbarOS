@@ -246,7 +246,7 @@ class SetupTests(unittest.TestCase):
             fh.write("# an older version\n")
         status = self.run_setup("status")
         self.assertFalse(status["configured"])
-        self.assertEqual(self.states(status)["AIStatus statusline script"], "outdated")
+        self.assertEqual(self.states(status)["agentbarOS statusline script"], "outdated")
         out = self.run_setup("install")
         self.assertEqual([(c["path"], c["action"]) for c in out["changes"]], [(line, "update")])
         with open(line, "rb") as fh, open(os.path.join(SCRIPTS_SRC, "statusline.py"), "rb") as src:

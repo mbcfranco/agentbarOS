@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-hook.py: passive Cursor agent session tracker for AIStatus.
+hook.py: passive Cursor agent session tracker for agentbarOS.
 
 Registered in the user-level ~/.cursor/hooks.json (see setup.py) for these
 informational events only:

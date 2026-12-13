@@ -98,28 +98,61 @@ enum UsagePeriod: Int, CaseIterable, Identifiable {
 }
 
 enum UsageBarMode: String, CaseIterable, Identifiable {
-    case quota, icon, tokens
+    // Same choices and order as the other providers' "Display" menu
+    // (GeminiStatus is the reference), plus Cursor's own token count.
+    case icon, quota, reset, quotaAndReset, tokens
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .quota: return "Grok Build plan quota"
         case .icon: return "Icon only"
+        case .quota: return "Grok Build plan quota"
+        case .reset: return "Time until reset"
+        case .quotaAndReset: return "Quota + reset timer"
         case .tokens: return "Today's tokens"
         }
     }
 
-    func text(for todayTokens: Int64, quota: GrokQuota? = nil) -> String {
+    /// The modes whose number is the quota, so its severity colors the bar.
+    var showsQuota: Bool { self == .quota || self == .reset || self == .quotaAndReset }
+
+    func text(for todayTokens: Int64, quota: GrokQuota? = nil, now: Date = Date()) -> String {
         switch self {
         case .quota:
             return quota?.formattedPercent ?? ""
+        case .reset:
+            return quota.flatMap { Self.resetLabel($0, now: now) } ?? ""
+        case .quotaAndReset:
+            // The separator only goes in when both halves exist, or the bar
+            // would show "| 2d4h" or "100% |", which reads as a bug.
+            guard let quota else { return "" }
+            return [quota.formattedPercent, Self.resetLabel(quota, now: now)]
+                .compactMap { $0 }.joined(separator: " | ")
         case .icon:
             return ""
         case .tokens:
             guard todayTokens > 0 else { return "" }
             return UsageFormat.tokens(todayTokens) + " tok"
         }
+    }
+
+    /// Countdown until the quota resets, in the other providers' format:
+    /// "3d4h", "4h53", "12m", "<1m". Nil when the API sent no reset date.
+    static func resetLabel(_ quota: GrokQuota, now: Date = Date()) -> String? {
+        guard let reset = quota.resetsAt else { return nil }
+        return compactCountdown(seconds: Int(reset.timeIntervalSince(now)))
+    }
+
+    static func compactCountdown(seconds: Int) -> String {
+        let secs = max(0, seconds)
+        if secs < 60 { return "<1m" }
+        let d = secs / 86400
+        let h = (secs % 86400) / 3600
+        let m = (secs % 3600) / 60
+        if d > 0 { return "\(d)d\(h)h" }
+        if h > 0 { return String(format: "%dh%02d", h, m) }
+        return "\(m)m"
     }
 }
 

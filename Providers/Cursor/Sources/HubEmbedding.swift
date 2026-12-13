@@ -1,6 +1,6 @@
 // HubEmbedding.swift
 //
-// Only compiled into the unified AIStatus app (`-D EMBEDDED`): the small,
+// Only compiled into the unified agentbarOS app (`-D EMBEDDED`): the small,
 // stable summary the app uses to place this provider on the bar and pick the
 // panel tab, plus the provider's own bar image. Same API as the other providers.
 
