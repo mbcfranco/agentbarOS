@@ -6,7 +6,7 @@
 // compiled here as a module: its Store keeps doing everything it does in the
 // standalone app (reading disk, asking its CLI for usage, scanning transcripts),
 // and its PanelView is shown as-is inside a tab. This file only decides WHICH
-// two providers the single menu bar item shows, and hosts the tabs.
+// providers the single menu bar item shows (the pinned ones), and hosts the tabs.
 
 import AppKit
 import ClaudeCore
@@ -22,7 +22,7 @@ final class Hub: ObservableObject {
     let gemini = GeminiCore.Store()
     let codex = CodexCore.Store()
 
-    /// The two providers shown on the menu bar, oldest choice first.
+    /// The providers pinned to the menu bar (up to three), oldest choice first.
     @Published private(set) var slots: [Provider] {
         didSet { UserDefaults.standard.set(slots.map(\.rawValue), forKey: "barSlots") }
     }
@@ -197,7 +197,7 @@ struct TabButton: View {
     }
 }
 
-/// Show / hide the selected provider on the menu bar (two at most).
+/// Pin / unpin the selected provider on the menu bar.
 struct BarToggle: View {
     let onBar: Bool
     let title: String
@@ -211,8 +211,8 @@ struct BarToggle: View {
     private var help: String {
         if isLast { return "\(title) está na barra (precisa ficar pelo menos um)" }
         if onBar { return "Tirar \(title) da barra" }
-        if let r = replaces { return "Mostrar \(title) na barra no lugar de \(r)" }
-        return "Mostrar \(title) na barra"
+        if let r = replaces { return "Fixar \(title) na barra no lugar de \(r)" }
+        return "Fixar \(title) na barra"
     }
 
     var body: some View {

@@ -79,20 +79,18 @@ struct Tests {
                             pinned: nil, now: now) == .claude,
               "no data: Claude")
 
-        // Bar slots: two on the bar, chosen by the user.
-        check(BarSlots.load(nil) == [.claude, .gemini], "slots: default Claude + Gemini")
+        // Bar slots: the pinned providers, up to all three.
+        check(BarSlots.load(nil) == [.claude, .gemini, .codex], "slots: default all three")
         check(BarSlots.load(["codex", "bogus", "codex", "claude"]) == [.codex, .claude],
               "slots: saved order kept, junk and duplicates dropped")
-        check(BarSlots.load(["claude", "gemini", "codex"]) == [.gemini, .codex],
-              "slots: more than two keeps the two newest")
-        check(BarSlots.toggle(.codex, in: [.claude, .gemini]) == [.gemini, .codex],
-              "slots: adding a third replaces the oldest choice")
-        check(BarSlots.toggle(.gemini, in: [.claude, .gemini]) == [.claude],
-              "slots: removing leaves one")
-        check(BarSlots.toggle(.claude, in: [.claude]) == [.claude],
+        check(BarSlots.toggle(.gemini, in: [.claude, .gemini, .codex]) == [.claude, .codex],
+              "slots: unpin one of three")
+        check(BarSlots.toggle(.gemini, in: [.claude, .codex]) == [.claude, .codex, .gemini],
+              "slots: pin it back, nobody leaves")
+        check(BarSlots.toggle(.codex, in: [.codex]) == [.codex],
               "slots: the last one can't be removed")
-        check(BarSlots.toggle(.codex, in: [.claude]) == [.claude, .codex],
-              "slots: adding with a free slot keeps both")
+        check(BarSlots.toggle(.claude, in: [.codex]) == [.codex, .claude],
+              "slots: any combination the user wants")
         check(BarSlots.display([.codex, .claude]) == [.claude, .codex],
               "slots: bar order is always Claude, Gemini, Codex")
         check(BarSlots.hiddenWaiting([.codex: snap(waiting: true)], slots: [.claude, .gemini]),
