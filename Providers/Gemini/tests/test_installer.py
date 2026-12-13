@@ -1,13 +1,19 @@
+"""Tests for setup.py against a temporary HOME (never the real ~/.gemini)."""
+
 import json
 import os
+import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INSTALL_SH = os.path.join(REPO_ROOT, "install.sh")
+PROVIDER_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETUP_PY = os.path.join(PROVIDER_ROOT, "setup.py")
+SCRIPTS_SRC = os.path.join(PROVIDER_ROOT, "scripts")
 
-
+HOOK_CMD = "python3 ~/.gemini/gemini-bar/hook.py"
 FLAT_EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")
 TOOL_EVENTS = ("PreToolUse", "PostToolUse")
 
@@ -27,256 +33,263 @@ def validate_agy_hooks_schema(root):
         if not isinstance(config, dict):
             raise AssertionError(f"hook {hook_name!r} must be a dict")
         for ev in FLAT_EVENTS:
-            if ev not in config:
-                continue
-            entries = config[ev]
-            if not isinstance(entries, list):
-                raise AssertionError(f"{hook_name}.{ev} must be a list")
-            for idx, handler in enumerate(entries):
+            for idx, handler in enumerate(config.get(ev, [])):
                 if not isinstance(handler, dict):
                     raise AssertionError(f"{hook_name}.{ev}[{idx}] must be a dict")
                 cmd = handler.get("command")
                 if not isinstance(cmd, str) or not cmd.strip():
-                    raise AssertionError(
-                        f"{hook_name}.{ev}[{idx}]: command hook must specify non-empty 'command'"
-                    )
+                    raise AssertionError(f"{hook_name}.{ev}[{idx}]: needs a non-empty 'command'")
                 if "hooks" in handler:
-                    raise AssertionError(
-                        f"{hook_name}.{ev}[{idx}]: flat event must not wrap handlers in 'hooks'"
-                    )
+                    raise AssertionError(f"{hook_name}.{ev}[{idx}]: flat event must not nest 'hooks'")
         for ev in TOOL_EVENTS:
-            if ev not in config:
-                continue
-            groups = config[ev]
-            if not isinstance(groups, list):
-                raise AssertionError(f"{hook_name}.{ev} must be a list")
-            for idx, group in enumerate(groups):
-                if not isinstance(group, dict):
-                    raise AssertionError(f"{hook_name}.{ev}[{idx}] must be a dict")
-                if not isinstance(group.get("matcher"), str):
+            for idx, group in enumerate(config.get(ev, [])):
+                if not isinstance(group, dict) or not isinstance(group.get("matcher"), str):
                     raise AssertionError(f"{hook_name}.{ev}[{idx}]: 'matcher' must be a string")
                 handlers = group.get("hooks")
                 if not isinstance(handlers, list) or not handlers:
                     raise AssertionError(f"{hook_name}.{ev}[{idx}]: 'hooks' must be a non-empty list")
-                for h_idx, handler in enumerate(handlers):
-                    if not isinstance(handler, dict):
-                        raise AssertionError(f"{hook_name}.{ev}[{idx}].hooks[{h_idx}] must be a dict")
-                    cmd = handler.get("command")
+                for handler in handlers:
+                    cmd = handler.get("command") if isinstance(handler, dict) else None
                     if not isinstance(cmd, str) or not cmd.strip():
-                        raise AssertionError(
-                            f"{hook_name}.{ev}[{idx}].hooks[{h_idx}]: command hook must specify non-empty 'command'"
-                        )
+                        raise AssertionError(f"{hook_name}.{ev}[{idx}]: needs a non-empty 'command'")
 
 
-class InstallerTests(unittest.TestCase):
+def legacy_hook_set():
+    """The "gemini-status" set exactly as the standalone install.sh wrote it."""
+    handler = {"type": "command", "command": HOOK_CMD, "timeout": 10}
+    return {
+        "enabled": True,
+        "SessionStart": [dict(handler)],
+        "PreInvocation": [dict(handler)],
+        "PostInvocation": [dict(handler)],
+        "PreToolUse": [{"matcher": "*", "hooks": [dict(handler)]}],
+        "PostToolUse": [{"matcher": "*", "hooks": [dict(handler)]}],
+        "Stop": [dict(handler)],
+    }
+
+
+LEGACY_STATUSLINE = {"type": "command", "command": "python3 ~/.gemini/gemini-bar/statusline.py",
+                     "enabled": True, "stack_with_default": True}
+USER_HOOK = {"Stop": [{"type": "command", "command": "echo keep-me"}],
+             "PreToolUse": [{"matcher": "run_command",
+                             "hooks": [{"type": "command", "command": "echo tool"}]}]}
+
+
+class SetupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = self.tmp.name
-        self.env = os.environ.copy()
-        self.env["HOME"] = self.home
+        self.gemini = os.path.join(self.home, ".gemini")
+        self.state = os.path.join(self.gemini, "gemini-bar")
+        self.hooks_path = os.path.join(self.gemini, "config", "hooks.json")
+        self.settings_path = os.path.join(self.gemini, "antigravity-cli", "settings.json")
+        self.env = dict(os.environ, HOME=self.home, PYTHONDONTWRITEBYTECODE="1")
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_installer(self, *args):
-        return subprocess.run(
-            ["/bin/bash", INSTALL_SH, *args],
-            cwd=REPO_ROOT,
-            env=self.env,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+    def run_setup(self, *args, expect=0):
+        proc = subprocess.run([sys.executable, SETUP_PY, *args], env=self.env,
+                              text=True, capture_output=True, check=False)
+        self.assertEqual(proc.returncode, expect, msg=proc.stdout + proc.stderr)
+        lines = proc.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 1, msg=proc.stdout)
+        out = json.loads(lines[0])
+        self.assertEqual(out["ok"], expect == 0)
+        return out
 
-    def test_dry_run_from_clean_home_writes_nothing(self):
-        res = self.run_installer("--dry-run")
-        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
-        self.assertFalse(os.path.exists(os.path.join(self.home, ".gemini")))
+    def write_json(self, path, obj, mode=0o600):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh)
+        os.chmod(path, mode)
 
-    def test_dry_run_preserves_existing_custom_statusline_and_hooks(self):
-        cfg_dir = os.path.join(self.home, ".gemini", "config")
-        cli_dir = os.path.join(self.home, ".gemini", "antigravity-cli")
-        os.makedirs(cfg_dir, exist_ok=True)
-        os.makedirs(cli_dir, exist_ok=True)
+    def read_json(self, path):
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
 
-        hooks_path = os.path.join(cfg_dir, "hooks.json")
-        settings_path = os.path.join(cli_dir, "settings.json")
+    def snapshot(self):
+        out = {}
+        for root, dirs, files in os.walk(self.home):
+            dirs[:] = [d for d in dirs if d != "Library"]
+            for name in dirs + files:
+                path = os.path.join(root, name)
+                data = None
+                if os.path.isfile(path):
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                out[path] = (stat.S_IMODE(os.lstat(path).st_mode), data)
+        return out
 
-        with open(hooks_path, "w", encoding="utf-8") as fh:
-            json.dump({"my-linter": {"PostToolUse": []}}, fh)
-        with open(settings_path, "w", encoding="utf-8") as fh:
-            json.dump({"statusLine": {"type": "command", "command": "my-statusline"}}, fh)
+    def states(self, status):
+        return {i["description"]: i["state"] for i in status["items"]}
 
-        res = self.run_installer("--dry-run")
-        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
-        self.assertIn("EXISTING CUSTOM STATUSLINE DETECTED", res.stdout)
-        self.assertIn("gemini-status added", res.stdout)
+    def install_legacy(self):
+        os.makedirs(self.state, mode=0o700)
+        for name in ("hook.py", "statusline.py"):
+            shutil.copy(os.path.join(SCRIPTS_SRC, name), os.path.join(self.state, name))
+        self.write_json(self.hooks_path, {"gemini-status": legacy_hook_set()})
+        self.write_json(self.settings_path, {"statusLine": LEGACY_STATUSLINE})
 
-        # Dry-run must not mutate existing files
-        with open(hooks_path, encoding="utf-8") as fh:
-            self.assertEqual(json.load(fh), {"my-linter": {"PostToolUse": []}})
-        with open(settings_path, encoding="utf-8") as fh:
-            self.assertEqual(
-                json.load(fh),
-                {"statusLine": {"type": "command", "command": "my-statusline"}},
-            )
+    # ------------------------------------------------------------------
 
-    def test_invalid_json_aborts_before_modifying_anything(self):
-        cfg_dir = os.path.join(self.home, ".gemini", "config")
-        os.makedirs(cfg_dir, exist_ok=True)
-        with open(os.path.join(cfg_dir, "hooks.json"), "w", encoding="utf-8") as fh:
-            fh.write("{invalid json")
+    def test_clean_home_install(self):
+        status = self.run_setup("status")
+        self.assertFalse(status["configured"])
+        self.assertEqual(set(self.states(status).values()), {"missing"})
 
-        res = self.run_installer("--dry-run")
-        self.assertNotEqual(res.returncode, 0)
-        self.assertIn("NOT valid JSON", res.stderr)
-        self.assertFalse(os.path.exists(os.path.join(self.home, ".gemini", "gemini-bar")))
-
-    def test_uninstall_dry_run_clean_on_empty_home(self):
-        res = self.run_installer("--uninstall", "--dry-run")
-        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
-        self.assertIn("not registered", res.stdout)
-
-    def test_scripts_only_install_idempotent_and_clean_uninstall(self):
-        cfg_dir = os.path.join(self.home, ".gemini", "config")
-        cli_dir = os.path.join(self.home, ".gemini", "antigravity-cli")
-        os.makedirs(cfg_dir, exist_ok=True)
-        os.makedirs(cli_dir, exist_ok=True)
-
-        hooks_path = os.path.join(cfg_dir, "hooks.json")
-        settings_path = os.path.join(cli_dir, "settings.json")
-        user_hook = {
-            "Stop": [{"type": "command", "command": "echo hi"}],
-            "PreToolUse": [
-                {"matcher": "run_command", "hooks": [{"type": "command", "command": "echo tool"}]}
-            ],
-        }
-        with open(hooks_path, "w", encoding="utf-8") as fh:
-            json.dump({"user-hook": user_hook}, fh)
-        with open(settings_path, "w", encoding="utf-8") as fh:
-            json.dump({"colorScheme": "dark"}, fh)
-
-        # First install
-        r1 = self.run_installer("--scripts-only")
-        self.assertEqual(r1.returncode, 0, msg=r1.stderr + r1.stdout)
-        state_dir = os.path.join(self.home, ".gemini", "gemini-bar")
-        self.assertEqual(os.stat(state_dir).st_mode & 0o777, 0o700)
-        for script_name in ("hook.py", "statusline.py"):
-            script_path = os.path.join(state_dir, script_name)
-            self.assertEqual(os.stat(script_path).st_mode & 0o777, 0o700)
-        with open(hooks_path, encoding="utf-8") as fh:
-            hooks = json.load(fh)
-        self.assertEqual(hooks["user-hook"], user_hook)
-        self.assertIn("gemini-status", hooks)
+        out = self.run_setup("install")
+        self.assertEqual(out["backups"], [])
+        self.assertEqual(len(out["changes"]), 4)
+        self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o700)
+        for name in ("hook.py", "statusline.py"):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.state, name)).st_mode), 0o700)
+        hooks = self.read_json(self.hooks_path)
         validate_agy_hooks_schema(hooks)
+        self.assertEqual(hooks, {"gemini-status": legacy_hook_set()})
+        self.assertEqual(self.read_json(self.settings_path), {"statusLine": LEGACY_STATUSLINE})
+        self.assertTrue(self.run_setup("status")["configured"])
 
-        with open(settings_path, encoding="utf-8") as fh:
-            settings = json.load(fh)
-        self.assertEqual(settings["colorScheme"], "dark")
-        self.assertTrue(settings["statusLine"]["stack_with_default"])
-        self.assertIn("gemini-bar/statusline.py", settings["statusLine"]["command"])
+    def test_plan_writes_nothing(self):
+        self.write_json(self.hooks_path, {"user-hook": USER_HOOK})
+        before = self.snapshot()
+        plan = self.run_setup("plan")
+        self.assertIn(self.hooks_path, [c["path"] for c in plan["changes"]])
+        self.assertEqual(self.snapshot(), before)
 
-        # Second install (idempotent — unchanged)
-        r2 = self.run_installer("--scripts-only")
-        self.assertEqual(r2.returncode, 0, msg=r2.stderr + r2.stdout)
-        self.assertIn("hooks.json unchanged", r2.stdout)
-        self.assertIn("settings.json unchanged", r2.stdout)
+    def test_user_hooks_and_custom_statusline_preserved(self):
+        custom = {"type": "command", "command": "my-statusline"}
+        self.write_json(self.hooks_path, {"user-hook": USER_HOOK})
+        self.write_json(self.settings_path, {"statusLine": custom, "colorScheme": "dark"})
 
-        # Uninstall removes only GeminiStatus entries and preserves user config
-        r3 = self.run_installer("--uninstall", "--dry-run")
-        self.assertEqual(r3.returncode, 0, msg=r3.stderr + r3.stdout)
-        self.assertIn("gemini-status removed", r3.stdout)
-        self.assertIn("statusLine: removed", r3.stdout)
+        status = self.run_setup("status")
+        self.assertEqual(self.states(status)["Antigravity CLI statusLine"], "foreign")
 
-    def test_migrates_legacy_grouped_gemini_status_preserving_user_hooks(self):
-        cfg_dir = os.path.join(self.home, ".gemini", "config")
-        os.makedirs(cfg_dir, exist_ok=True)
-        hooks_path = os.path.join(cfg_dir, "hooks.json")
+        out = self.run_setup("install")
+        self.assertNotIn(self.settings_path, [c["path"] for c in out["changes"]])
+        self.assertTrue(out["notes"])
+        hooks = self.read_json(self.hooks_path)
+        validate_agy_hooks_schema(hooks)
+        self.assertEqual(hooks["user-hook"], USER_HOOK)
+        self.assertIn("gemini-status", hooks)
+        self.assertEqual(self.read_json(self.settings_path),
+                         {"statusLine": custom, "colorScheme": "dark"})
+        # A foreign statusLine does not keep the provider from being configured.
+        self.assertTrue(self.run_setup("status")["configured"])
 
-        legacy_grouped = {
+        self.run_setup("uninstall")
+        self.assertEqual(self.read_json(self.settings_path),
+                         {"statusLine": custom, "colorScheme": "dark"})
+
+    def test_backups_permissions_and_uninstall_restores(self):
+        self.write_json(self.hooks_path, {"user-hook": USER_HOOK}, mode=0o644)
+        self.write_json(self.settings_path, {"colorScheme": "dark"})
+        out = self.run_setup("install")
+        self.assertEqual(len(out["backups"]), 2)
+        for backup in out["backups"]:
+            self.assertIn(".aistatus-backup-", os.path.basename(backup))
+        self.assertEqual(stat.S_IMODE(os.stat(self.hooks_path).st_mode), 0o644)
+
+        un = self.run_setup("uninstall")
+        self.assertEqual(len(un["backups"]), 2)
+        self.assertEqual(self.read_json(self.hooks_path), {"user-hook": USER_HOOK})
+        self.assertEqual(self.read_json(self.settings_path), {"colorScheme": "dark"})
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_idempotent_install(self):
+        self.run_setup("install")
+        before = self.snapshot()
+        again = self.run_setup("install")
+        self.assertEqual(again["changes"], [])
+        self.assertEqual(again["backups"], [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_invalid_json_aborts_with_nothing_written(self):
+        self.write_json(self.hooks_path, {"user-hook": USER_HOOK})
+        os.makedirs(os.path.dirname(self.settings_path))
+        with open(self.settings_path, "w", encoding="utf-8") as fh:
+            fh.write("{invalid json")
+        before = self.snapshot()
+        for command in ("status", "plan", "install", "uninstall"):
+            out = self.run_setup(command, expect=1)
+            self.assertIn("not valid JSON", out["error"])
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_legacy_standalone_install_recognized(self):
+        self.install_legacy()
+        self.assertTrue(self.run_setup("status")["configured"])
+        self.assertEqual(self.run_setup("install")["changes"], [])
+
+    def test_legacy_grouped_layout_migrated(self):
+        grouped = {
             "enabled": True,
-            "SessionStart": [{"hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
-            "PreInvocation": [{"hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
-            "PostInvocation": [{"hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
-            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
-            "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
-            "Stop": [{"hooks": [{"type": "command", "command": "python3 ~/.gemini/gemini-bar/hook.py", "timeout": 10}]}],
+            "SessionStart": [{"hooks": [{"type": "command", "command": HOOK_CMD, "timeout": 10}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": HOOK_CMD, "timeout": 10}]}],
         }
-        user_hook = {
-            "enabled": True,
-            "SessionStart": [{"type": "command", "command": "echo user-init", "timeout": 5}],
-            "PostToolUse": [
-                {"matcher": "write_file", "hooks": [{"type": "command", "command": "echo lint"}]}
-            ],
-        }
-        # Confirm validator rejects the legacy broken structure before migration
         with self.assertRaises(AssertionError):
-            validate_agy_hooks_schema({"gemini-status": legacy_grouped, "user-hook": user_hook})
+            validate_agy_hooks_schema({"gemini-status": grouped})
+        self.write_json(self.hooks_path, {"gemini-status": grouped, "user-hook": USER_HOOK})
+        status = self.run_setup("status")
+        self.assertEqual(self.states(status)["Antigravity hooks (gemini-status)"], "outdated")
 
-        with open(hooks_path, "w", encoding="utf-8") as fh:
-            json.dump({"gemini-status": legacy_grouped, "user-hook": user_hook}, fh)
-
-        res = self.run_installer("--scripts-only")
-        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
-        self.assertIn("gemini-status updated", res.stdout)
-
-        with open(hooks_path, encoding="utf-8") as fh:
-            migrated = json.load(fh)
-
+        self.run_setup("install")
+        migrated = self.read_json(self.hooks_path)
         validate_agy_hooks_schema(migrated)
-        self.assertEqual(migrated["user-hook"], user_hook)
-        for ev in FLAT_EVENTS:
-            self.assertIn(ev, migrated["gemini-status"])
-            self.assertNotIn("hooks", migrated["gemini-status"][ev][0])
-        for ev in TOOL_EVENTS:
-            self.assertIn(ev, migrated["gemini-status"])
-            self.assertEqual(migrated["gemini-status"][ev][0]["matcher"], "*")
+        self.assertEqual(migrated["user-hook"], USER_HOOK)
+        self.assertEqual(migrated["gemini-status"], legacy_hook_set())
 
-    def test_real_uninstall_scripts_only_removes_geminibar_and_preserves_user_config(self):
-        cfg_dir = os.path.join(self.home, ".gemini", "config")
-        cli_dir = os.path.join(self.home, ".gemini", "antigravity-cli")
-        os.makedirs(cfg_dir, exist_ok=True)
-        os.makedirs(cli_dir, exist_ok=True)
+    def test_outdated_script_refreshed(self):
+        self.install_legacy()
+        line = os.path.join(self.state, "statusline.py")
+        with open(line, "w", encoding="utf-8") as fh:
+            fh.write("# an older version\n")
+        status = self.run_setup("status")
+        self.assertFalse(status["configured"])
+        self.assertEqual(self.states(status)["AIStatus statusline script"], "outdated")
+        out = self.run_setup("install")
+        self.assertEqual([(c["path"], c["action"]) for c in out["changes"]], [(line, "update")])
+        with open(line, "rb") as fh, open(os.path.join(SCRIPTS_SRC, "statusline.py"), "rb") as src:
+            self.assertEqual(fh.read(), src.read())
 
-        hooks_path = os.path.join(cfg_dir, "hooks.json")
-        settings_path = os.path.join(cli_dir, "settings.json")
-        user_hook = {"Stop": [{"type": "command", "command": "echo keep-me"}]}
-        with open(hooks_path, "w", encoding="utf-8") as fh:
-            json.dump({"user-hook": user_hook}, fh)
-        with open(settings_path, "w", encoding="utf-8") as fh:
-            json.dump({"colorScheme": "dark"}, fh)
+    def test_our_statusline_keeps_user_tweaks(self):
+        tweaked = dict(LEGACY_STATUSLINE, stack_with_default=False,
+                       command="python3 /old/place/gemini-bar/statusline.py")
+        self.write_json(self.settings_path, {"statusLine": tweaked})
+        self.assertEqual(self.states(self.run_setup("status"))["Antigravity CLI statusLine"],
+                         "outdated")
+        self.run_setup("install")
+        line = self.read_json(self.settings_path)["statusLine"]
+        self.assertEqual(line["command"], LEGACY_STATUSLINE["command"])
+        self.assertFalse(line["stack_with_default"])
 
-        r_in = self.run_installer("--scripts-only")
-        self.assertEqual(r_in.returncode, 0, msg=r_in.stderr + r_in.stdout)
+    def test_uninstall_keeps_session_data_unless_purge(self):
+        self.run_setup("install")
+        sessions = os.path.join(self.state, "sessions")
+        os.makedirs(sessions)
+        self.write_json(os.path.join(sessions, "s1.json"), {"state": "idle"})
+        self.run_setup("uninstall")
+        self.assertTrue(os.path.exists(os.path.join(sessions, "s1.json")))
+        for name in ("hook.py", "statusline.py"):
+            self.assertFalse(os.path.exists(os.path.join(self.state, name)))
+        self.run_setup("uninstall", "--purge")
+        self.assertFalse(os.path.exists(self.state))
 
-        r_un = self.run_installer("--uninstall", "--scripts-only")
-        self.assertEqual(r_un.returncode, 0, msg=r_un.stderr + r_un.stdout)
+    def test_detect_finds_cli_in_antigravity_dir(self):
+        bin_dir = os.path.join(self.gemini, "antigravity-cli", "bin")
+        os.makedirs(bin_dir)
+        fake = os.path.join(bin_dir, "agy")
+        with open(fake, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\nexit 1\n")
+        os.chmod(fake, 0o755)
+        self.env["PATH"] = os.path.join(self.home, "empty")
+        out = self.run_setup("detect")
+        self.assertTrue(out["installed"])
+        self.assertEqual(out["path"], fake)
 
-        with open(hooks_path, encoding="utf-8") as fh:
-            hooks = json.load(fh)
-        self.assertEqual(hooks, {"user-hook": user_hook})
-
-        with open(settings_path, encoding="utf-8") as fh:
-            settings = json.load(fh)
-        self.assertEqual(settings, {"colorScheme": "dark"})
-
-        self.assertFalse(os.path.exists(os.path.join(self.home, ".gemini", "gemini-bar")))
-        backups = [f for f in os.listdir(cfg_dir) if f.startswith("hooks.json.bak.")]
-        self.assertTrue(backups, "Expected timestamped backup of hooks.json")
-
-    def test_real_uninstall_preserves_third_party_custom_statusline(self):
-        cli_dir = os.path.join(self.home, ".gemini", "antigravity-cli")
-        os.makedirs(cli_dir, exist_ok=True)
-        settings_path = os.path.join(cli_dir, "settings.json")
-        custom_sl = {"type": "command", "command": "my-custom-statusline"}
-        with open(settings_path, "w", encoding="utf-8") as fh:
-            json.dump({"statusLine": custom_sl}, fh)
-
-        self.assertEqual(self.run_installer("--scripts-only").returncode, 0)
-        self.assertEqual(self.run_installer("--uninstall", "--scripts-only").returncode, 0)
-
-        with open(settings_path, encoding="utf-8") as fh:
-            self.assertEqual(json.load(fh), {"statusLine": custom_sl})
+    def test_unknown_command_and_option_fail_as_json(self):
+        self.run_setup("bogus", expect=1)
+        self.run_setup("status", "--purge", expect=1)
 
 
 if __name__ == "__main__":
