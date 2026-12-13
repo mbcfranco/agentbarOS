@@ -13,7 +13,6 @@ import SwiftUI
 enum AppInfo {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
     static let projectURL = URL(string: "https://github.com/mbcfranco/ai-status")!
-    static let claudeStatusURL = URL(string: "https://github.com/rafahsilvestre/ClaudeStatus")!
 }
 
 struct SettingsView: View {
@@ -235,14 +234,6 @@ private struct AboutTab: View {
                     Text("AIStatus makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                SetupCard {
-                    Text("Credits").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("The Claude provider is based on ClaudeStatus by Rafael Silvestre (MIT License).")
-                        .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Link("github.com/rafahsilvestre/ClaudeStatus", destination: AppInfo.claudeStatusURL)
-                        .font(.caption)
                 }
                 Text("Open source under the MIT License.")
                     .font(.caption2).foregroundStyle(.secondary)
