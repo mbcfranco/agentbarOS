@@ -1,4 +1,4 @@
-// AIStatusApp.swift
+// AgentbarOSApp.swift
 //
 // One menu bar item for the AI coding tools you use: Claude Code, Gemini
 // (Antigravity), Codex and Cursor, in any combination, including just one.
@@ -45,7 +45,7 @@ final class Hub: ObservableObject {
 
     init() {
         // Before any Store exists: a Store may write to its suite, which would
-        // make the migration think the user already has AIStatus settings.
+        // make the migration think the user already has agentbarOS settings.
         PrefsMigration.run(SystemPrefsDomains())
         let en = EnabledProviders.load(defaults.stringArray(forKey: EnabledProviders.defaultsKey))
             .filter(ProviderFactory.isLinked)
@@ -144,7 +144,7 @@ final class Hub: ObservableObject {
     static let emptyGlyph: NSImage = {
         let names = ["gauge.with.dots.needle.33percent", "gauge", "circle.dashed"]
         for n in names {
-            if let img = NSImage(systemSymbolName: n, accessibilityDescription: "AIStatus") {
+            if let img = NSImage(systemSymbolName: n, accessibilityDescription: "agentbarOS") {
                 img.isTemplate = true
                 return img
             }
@@ -280,11 +280,11 @@ struct EmptyPanel: View {
                 .foregroundStyle(.secondary)
             Text("No tools enabled")
                 .font(.headline)
-            Text("Choose the AI coding tools AIStatus shows in the menu bar.")
+            Text("Choose the AI coding tools agentbarOS shows in the menu bar.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Set Up AIStatus…") { AppWindows.shared.showOnboarding() }
+            Button("Set Up agentbarOS…") { AppWindows.shared.showOnboarding() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .padding(.top, 4)
@@ -292,7 +292,7 @@ struct EmptyPanel: View {
             HStack {
                 Button("Settings…") { AppWindows.shared.showSettings() }
                 Spacer()
-                Button("Quit AIStatus") { NSApplication.shared.terminate(nil) }
+                Button("Quit agentbarOS") { NSApplication.shared.terminate(nil) }
             }
             .buttonStyle(.borderless)
         }
@@ -325,7 +325,7 @@ struct PanelIconButton: View {
 
 struct SettingsButton: View {
     var body: some View {
-        PanelIconButton(systemImage: "gearshape", help: "AIStatus Settings") {
+        PanelIconButton(systemImage: "gearshape", help: "agentbarOS Settings") {
             AppWindows.shared.showSettings()
         }
     }
@@ -416,7 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct AIStatusApp: App {
+struct AgentbarOSApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var hub = Hub.shared
 

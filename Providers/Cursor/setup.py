@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-setup.py: AIStatus setup contract for the Cursor provider (docs/ARCHITECTURE.md §2).
+setup.py: agentbarOS setup contract for the Cursor provider (docs/ARCHITECTURE.md §2).
 
     /usr/bin/python3 setup.py detect|status|plan|install|uninstall
 
@@ -8,7 +8,7 @@ Prints exactly one JSON object on stdout; exit 0 on success, 1 on failure
 (then the JSON has "ok": false and "error"). HOME comes from the environment.
 Stdlib only, self-contained.
 
-What AIStatus adds for Cursor:
+What agentbarOS adds for Cursor:
   - ~/.cursor/cursor-bar/hook.py        a copy of scripts/hook.py
   - ~/.cursor/hooks.json                one entry per event below, each running
                                         that copy; the user's own hooks stay
@@ -37,7 +37,7 @@ EVENTS = (
     "sessionEnd",
 )
 HOOK_TIMEOUT_SECONDS = 5
-# Any command containing this belongs to AIStatus (or the older standalone
+# Any command containing this belongs to agentbarOS (or the older standalone
 # app, which used the same state dir): it is ours to update or remove.
 MARKER = "cursor-bar/hook.py"
 
@@ -146,7 +146,7 @@ def event_state(config, event):
 
 
 def merged_config(config):
-    """The config with exactly one up-to-date AIStatus entry per event."""
+    """The config with exactly one up-to-date agentbarOS entry per event."""
     new = json.loads(json.dumps(config or {}))
     if "version" not in new:
         # Cursor requires it; a version the user already set is left alone.
@@ -170,7 +170,7 @@ def merged_config(config):
 
 
 def stripped_config(config):
-    """The config without any AIStatus entry; events we emptied are dropped."""
+    """The config without any agentbarOS entry; events we emptied are dropped."""
     new = json.loads(json.dumps(config))
     hooks = new.get("hooks") or {}
     for event in list(hooks.keys()):
@@ -191,13 +191,13 @@ def install_changes(config):
         changes.append({
             "path": installed_hook(),
             "action": "create" if script == "missing" else "update",
-            "description": "Copy the AIStatus hook script that records Cursor session state",
+            "description": "Copy the agentbarOS hook script that records Cursor session state",
         })
     if config is None:
         changes.append({
             "path": hooks_file(),
             "action": "create",
-            "description": "Create the Cursor user hooks file with the AIStatus hooks (%s)" % ", ".join(EVENTS),
+            "description": "Create the Cursor user hooks file with the agentbarOS hooks (%s)" % ", ".join(EVENTS),
         })
     else:
         todo = [e for e in EVENTS if event_state(config, e) != "ok"]
@@ -205,7 +205,7 @@ def install_changes(config):
             changes.append({
                 "path": hooks_file(),
                 "action": "update",
-                "description": "Add or refresh the AIStatus hooks (%s); your own hooks stay as they are"
+                "description": "Add or refresh the agentbarOS hooks (%s); your own hooks stay as they are"
                 % ", ".join(todo or EVENTS),
             })
     return changes
@@ -217,13 +217,13 @@ def uninstall_changes(config):
         changes.append({
             "path": hooks_file(),
             "action": "update",
-            "description": "Remove the AIStatus hooks; your own hooks stay as they are",
+            "description": "Remove the agentbarOS hooks; your own hooks stay as they are",
         })
     if os.path.lexists(installed_hook()):
         changes.append({
             "path": installed_hook(),
             "action": "remove",
-            "description": "Remove the AIStatus hook script",
+            "description": "Remove the agentbarOS hook script",
         })
     return changes
 
@@ -316,7 +316,7 @@ def cmd_status():
     config = load_hooks_config()
     items = [{
         "path": installed_hook(),
-        "description": "AIStatus hook script",
+        "description": "agentbarOS hook script",
         "state": hook_script_state(),
     }]
     hooks = (config or {}).get("hooks") or {}

@@ -44,7 +44,7 @@ final class ProviderSetup: ObservableObject, Identifiable {
     var configured: Bool { status?.ok == true && status?.configured == true }
     var plannedChanges: [SetupChange] { plan?.ok == true ? (plan?.changes ?? []) : [] }
     var foreignItems: [SetupItem] { (status?.items ?? []).filter(\.isForeign) }
-    /// What `uninstall` would remove (entries AIStatus added).
+    /// What `uninstall` would remove (entries agentbarOS added).
     var ourItems: [SetupItem] { (status?.items ?? []).filter(\.isOurs) }
 
     var detectText: String {

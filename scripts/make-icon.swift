@@ -1,6 +1,6 @@
 // make-icon.swift
 //
-// Generates the AIStatus.iconset PNGs from pure Core Graphics vector geometry
+// Generates the agentbarOS.iconset PNGs from pure Core Graphics vector geometry
 // matching the four provider menu bar icons (Claude, Codex, Antigravity, Cursor)
 // arranged in a 2x2 gray grid on an all-black macOS squircle.
 //

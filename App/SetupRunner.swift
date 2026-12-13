@@ -15,7 +15,7 @@ enum SetupCommand: String, CaseIterable {
     case detect, status, plan, install, uninstall
 }
 
-/// One file AIStatus manages for a provider (`status` items).
+/// One file agentbarOS manages for a provider (`status` items).
 struct SetupItem: Decodable, Equatable, Identifiable {
     var path: String
     var description: String
@@ -24,7 +24,7 @@ struct SetupItem: Decodable, Equatable, Identifiable {
 
     var id: String { path + "|" + description }
     var isForeign: Bool { state == "foreign" }
-    /// Something AIStatus added and `uninstall` would remove.
+    /// Something agentbarOS added and `uninstall` would remove.
     var isOurs: Bool { state == "ok" || state == "outdated" }
 }
 

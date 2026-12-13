@@ -6,7 +6,7 @@ import AppKit
 import Foundation
 
 enum K {
-    /// Preferences domain inside AIStatus (docs/ARCHITECTURE.md §1).
+    /// Preferences domain inside agentbarOS (docs/ARCHITECTURE.md §1).
     static let defaultsSuite = "io.github.mbcfranco.aistatus.cursor"
 
     // Cadence

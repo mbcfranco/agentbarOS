@@ -1,6 +1,6 @@
 // Windows.swift
 //
-// AIStatus is a menu bar app (LSUIElement): it has no Dock icon and no main
+// agentbarOS is a menu bar app (LSUIElement): it has no Dock icon and no main
 // window. Onboarding and Settings are plain NSWindows hosting SwiftUI; the app
 // is activated so they come to the front. A closed window is released (with
 // its models), so the next open starts fresh.
@@ -25,7 +25,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
 
     func showOnboarding() {
         dismissPanel()
-        show(.onboarding, title: "Welcome to AIStatus") {
+        show(.onboarding, title: "Welcome to agentbarOS") {
             OnboardingView(model: OnboardingModel(hub: .shared))
         }
     }

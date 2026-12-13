@@ -17,7 +17,7 @@ final class Settings: ObservableObject {
     static let maxListHeight: Double = 420
 
     #if EMBEDDED
-    // Inside the unified AIStatus app every provider keeps its own preferences
+    // Inside the unified agentbarOS app every provider keeps its own preferences
     // domain (the same one the standalone app uses), so keys never collide.
     private let ud = UserDefaults(suiteName: "io.github.mbcfranco.aistatus.gemini") ?? .standard
     #else

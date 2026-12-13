@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""AIStatus setup for Claude Code.
+"""agentbarOS setup for Claude Code.
 
-Registers the AIStatus hooks and statusLine in Claude Code's settings.json and
+Registers the agentbarOS hooks and statusLine in Claude Code's settings.json and
 copies both scripts into the provider's state dir, once per Claude Code
 account. Implements the setup contract in docs/ARCHITECTURE.md section 2:
 
@@ -11,7 +11,7 @@ account. Implements the setup contract in docs/ARCHITECTURE.md section 2:
 Prints exactly one JSON object on stdout. Exit code 0 on success, 1 on failure.
 
 Accounts: Claude Code keeps one account per config dir: the default one is
-~/.claude, the others live wherever CLAUDE_CONFIG_DIR points. AIStatus finds
+~/.claude, the others live wherever CLAUDE_CONFIG_DIR points. agentbarOS finds
 them the way the app does: ~/.claude, plus siblings ~/.claude-* that hold a
 .claude.json, plus $CLAUDE_CONFIG_DIR when it is a dir inside HOME. Which ones
 a command works on:
@@ -25,7 +25,7 @@ Each status item and change carries "account" (the config dir).
 
 What install touches, per account <dir>:
     <dir>/claude-bar/{hook,statusline}.py   copies of scripts/*.py
-    <dir>/settings.json                     one AIStatus hook per event (the
+    <dir>/settings.json                     one agentbarOS hook per event (the
                                             user's own hooks are kept) and the
                                             statusLine, only when none is set
                                             (a user's own is reported foreign)
@@ -50,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_SRC = os.path.join(HERE, "scripts")
 SCRIPTS = ("hook.py", "statusline.py")
 
-# Markers: any hook or statusLine whose command contains these is AIStatus's.
+# Markers: any hook or statusLine whose command contains these is agentbarOS's.
 # The older standalone claude-bar app wrote the same paths, so its install is
 # recognized as ours.
 MARK_HOOK = "claude-bar/hook.py"
@@ -436,8 +436,8 @@ def plan_install(accounts):
                 actions.append(action(
                     "script", os.path.join(state_dir(d), name),
                     "create" if state == "missing" else "update",
-                    ("copy the AIStatus %s script" if state == "missing"
-                     else "refresh the outdated AIStatus %s script") % name[:-3],
+                    ("copy the agentbarOS %s script" if state == "missing"
+                     else "refresh the outdated agentbarOS %s script") % name[:-3],
                     d, source_script(name)))
     for d in accounts:
         path = settings_file(d)
@@ -446,16 +446,16 @@ def plan_install(accounts):
         if new_root != root:
             what = []
             if hooks_state(root, path, d) != "ok":
-                what.append("the AIStatus hooks (%d events)" % len(EVENTS))
+                what.append("the agentbarOS hooks (%d events)" % len(EVENTS))
             if statusline_state(root, d) in ("missing", "outdated"):
-                what.append("the AIStatus statusLine")
-            description = ("set " + " and ".join(what)) if what else "update the AIStatus entries"
+                what.append("the agentbarOS statusLine")
+            description = ("set " + " and ".join(what)) if what else "update the agentbarOS entries"
             actions.append(action(
                 "config", path, "update" if os.path.lexists(path) else "create",
                 description, d, json_bytes(new_root)))
         if statusline_state(root, d) == "foreign":
             notes.append("%s already has its own statusLine: kept as is. Sessions still "
-                         "show up; usage limits need the AIStatus statusLine." % tilde(path))
+                         "show up; usage limits need the agentbarOS statusLine." % tilde(path))
     return actions, notes
 
 
@@ -469,20 +469,20 @@ def plan_uninstall(accounts, purge):
         new_root = uninstall_statusline(uninstall_hooks(root, settings_file(d)))
         if new_root != root:
             actions.append(action("config", settings_file(d), "update",
-                                  "remove the AIStatus hooks and statusLine", d,
+                                  "remove the agentbarOS hooks and statusLine", d,
                                   json_bytes(new_root)))
     for d in accounts:
         sdir = state_dir(d)
         if purge:
             if os.path.lexists(sdir):
                 actions.append(action("remove", sdir, "remove",
-                                      "remove the AIStatus state dir with its session data", d))
+                                      "remove the agentbarOS state dir with its session data", d))
             continue
         for name in SCRIPTS:
             p = os.path.join(sdir, name)
             if os.path.lexists(p):
                 actions.append(action("remove", p, "remove",
-                                      "remove the copied AIStatus %s script" % name[:-3], d))
+                                      "remove the copied agentbarOS %s script" % name[:-3], d))
     return actions
 
 
@@ -557,7 +557,7 @@ def cmd_status(opts):
         label = tilde(d)
         for name in SCRIPTS:
             items.append({"path": os.path.join(state_dir(d), name),
-                          "description": "AIStatus %s script (%s)" % (name[:-3], label),
+                          "description": "agentbarOS %s script (%s)" % (name[:-3], label),
                           "state": script_state(d, name), "account": d})
         path = settings_file(d)
         items.append({"path": path,

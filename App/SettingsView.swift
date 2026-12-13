@@ -1,6 +1,6 @@
 // SettingsView.swift
 //
-// AIStatus Settings (the gear in the panel):
+// agentbarOS Settings (the gear in the panel):
 //   Tools     enable / disable each provider; set up or remove its hooks via
 //             setup.py, always showing the plan and asking to confirm first
 //   Menu bar  which enabled providers are pinned
@@ -82,7 +82,7 @@ struct ToolsTab: View {
                     ToolSettingsRow(hub: hub, setup: model.setups[id]!)
                 }
             } footer: {
-                Text("Enabled tools appear in the panel and can be pinned to the menu bar. A disabled tool costs nothing: AIStatus stops reading it. Setting up hooks changes the tool's own settings files; you always see the plan first.")
+                Text("Enabled tools appear in the panel and can be pinned to the menu bar. A disabled tool costs nothing: agentbarOS stops reading it. Setting up hooks changes the tool's own settings files; you always see the plan first.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -188,10 +188,10 @@ private struct ToolSettingsRow: View {
         } else if let s = setup.status, !s.ok {
             ErrorText(message: s.error ?? "Could not read the setup state.")
         } else if setup.ourItems.isEmpty {
-            Text("AIStatus has nothing installed for \(setup.id.displayName).")
+            Text("agentbarOS has nothing installed for \(setup.id.displayName).")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
-            Text("Remove hooks will remove only what AIStatus added")
+            Text("Remove hooks will remove only what agentbarOS added")
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             StatusItemsView(items: setup.ourItems)
             if !setup.foreignItems.isEmpty {
@@ -248,7 +248,7 @@ struct AboutTab: View {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 72, height: 72)
-            Text("AIStatus").font(.title2.weight(.semibold))
+            Text("agentbarOS").font(.title2.weight(.semibold))
             Text("Version \(AppInfo.version)").font(.callout).foregroundStyle(.secondary)
             Text("The status of your AI coding tools in one menu bar item.")
                 .multilineTextAlignment(.center)
@@ -257,7 +257,7 @@ struct AboutTab: View {
             Link("github.com/mbcfranco/ai-status", destination: AppInfo.projectURL)
             GroupBox {
                 Label {
-                    Text("AIStatus makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")
+                    Text("agentbarOS makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {

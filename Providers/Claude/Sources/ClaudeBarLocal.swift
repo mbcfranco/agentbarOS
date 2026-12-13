@@ -1,6 +1,6 @@
 // ClaudeBarLocal.swift
 //
-// The Claude provider of AIStatus: Claude Code in the menu bar.
+// The Claude provider of agentbarOS: Claude Code in the menu bar.
 //
 // Four sources, from the most live to the most stubborn:
 //
@@ -59,7 +59,7 @@
 //     -- fixed, so it is a single folder, created once.
 //   - never decides permissions (you approve, in the terminal)
 //
-// Built by AIStatus's build.sh. Requires macOS 13+.
+// Built by agentbarOS's build.sh. Requires macOS 13+.
 
 import Foundation
 import SwiftUI
@@ -2577,13 +2577,13 @@ enum BarMode: String, CaseIterable, Identifiable {
 }
 
 /// The only thing this provider writes to disk, and not in `~/.claude`:
-/// UserDefaults (in AIStatus, the io.github.mbcfranco.aistatus.claude suite).
+/// UserDefaults (in agentbarOS, the io.github.mbcfranco.aistatus.claude suite).
 /// Display preferences must survive a relaunch; nothing else is persisted, and
 /// none of these keys touch usage data or credentials.
 final class Settings: ObservableObject {
     static let shared = Settings()
     #if EMBEDDED
-    // Inside the unified app (AIStatus) each provider keeps its preferences in
+    // Inside the unified app (agentbarOS) each provider keeps its preferences in
     // its own domain, without colliding with the others.
     private let store = UserDefaults(suiteName: "io.github.mbcfranco.aistatus.claude") ?? .standard
     #else
@@ -3799,14 +3799,14 @@ public struct PanelView: View {
                 }
                 menuBarModeMenu
                 Spacer(minLength: 6)
-                // Icon only (tooltip "Quit AIStatus"): with text, next to an
+                // Icon only (tooltip "Quit agentbarOS"): with text, next to an
                 // account name, the label turned into "…".
                 Button { NSApplication.shared.terminate(nil) } label: {
                     Image(systemName: "power")
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Quit AIStatus")
+                .help("Quit agentbarOS")
                 .fixedSize()
             }
             .buttonStyle(.borderless)

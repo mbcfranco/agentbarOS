@@ -1,6 +1,6 @@
 // PanelView.swift
 //
-// The Cursor tab of AIStatus shows plan quota, local token usage, and live agent sessions.
+// The Cursor tab of agentbarOS shows plan quota, local token usage, and live agent sessions.
 
 import AppKit
 import SwiftUI

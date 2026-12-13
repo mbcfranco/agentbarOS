@@ -1,4 +1,4 @@
-"""Static security-invariant tests for the Codex provider of AIStatus.
+"""Static security-invariant tests for the Codex provider of agentbarOS.
 
 These tests enforce the project's core security guarantees on every local run
 and every GitHub pull request so malicious or accidental regressions (network

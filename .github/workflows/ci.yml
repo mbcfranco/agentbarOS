@@ -36,12 +36,12 @@ jobs:
         # build.sh and the test runners honor SDKROOT (see select-sdk.sh).
         run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
 
-      - name: Build AIStatus.app
+      - name: Build agentbarOS.app
         run: ./build.sh
 
       - name: Audit the built binary
         run: |
-          BIN="AIStatus.app/Contents/MacOS/AIStatus"
+          BIN="agentbarOS.app/Contents/MacOS/agentbarOS"
           test -x "$BIN"
           if nm -u "$BIN" | grep -iE 'SecItem|SecKeychain|SecTrust'; then
             echo "::error::Keychain / Security symbols linked in the binary"
