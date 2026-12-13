@@ -12,7 +12,7 @@ import SwiftUI
 
 enum AppInfo {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
-    static let projectURL = URL(string: "https://github.com/mbcfranco/ai-status")!
+    static let projectURL = URL(string: "https://github.com/mbcfranco/agentbarOS")!
 }
 
 /// Settings tabs, each hosted on its own in the toolbar-style Settings
@@ -254,7 +254,7 @@ struct AboutTab: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
-            Link("github.com/mbcfranco/ai-status", destination: AppInfo.projectURL)
+            Link("github.com/mbcfranco/agentbarOS", destination: AppInfo.projectURL)
             GroupBox {
                 Label {
                     Text("agentbarOS makes no network requests, reads no tokens and never touches the Keychain. Everything it shows comes from each tool's own local files and CLI, on this Mac.")

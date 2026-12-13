@@ -1,6 +1,6 @@
 # agentbarOS
 
-[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://github.com/mbcfranco/ai-status)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://github.com/mbcfranco/agentbarOS)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](#requirements--dependencies)
 [![Swift + Python stdlib](https://img.shields.io/badge/stack-SwiftUI%20%2B%20AppKit%20%2B%20SQLite3-blue)](#architecture)
 
@@ -119,8 +119,8 @@ ai-status/
 ## Installation & Usage
 
 ```bash
-git clone https://github.com/mbcfranco/ai-status.git
-cd ai-status
+git clone https://github.com/mbcfranco/agentbarOS.git
+cd agentbarOS
 
 ./install.sh              # compile from source, install to /Applications, and launch
 ./install.sh --autostart  # same, plus LaunchAgent to start on login
