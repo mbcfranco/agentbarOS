@@ -3734,8 +3734,10 @@ public struct PanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(nsImage: MenuIcon.image(state: store.headline, lines: [],
-                                              phase: store.pulse.phase))
+                // Static monochrome brand mark, as in the other providers'
+                // headers: only the menu bar item changes color and moves.
+                Image(nsImage: MenuIcon.image(state: .idle, lines: [], phase: 0,
+                                              tint: .labelColor))
                     .renderingMode(.original)
                 Text("Claude Code").font(.headline)
                 Spacer()
