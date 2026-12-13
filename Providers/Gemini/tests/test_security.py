@@ -1,9 +1,12 @@
-"""Static security-invariant tests for GeminiStatus.
+"""Static security-invariant tests for the Gemini (Antigravity) provider of AIStatus.
 
 These tests enforce the project's core security guarantees on every local run
 and every GitHub pull request so malicious or accidental regressions (network
 calls, Keychain/token access, dynamic code execution, or unsafe imports) are
 blocked automatically before review.
+
+Repository-wide checks (.gitignore, GitHub workflows, tracked files) live in
+the top-level tests/test_repo_hygiene.py.
 """
 
 import ast
@@ -11,9 +14,9 @@ import os
 import re
 import unittest
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES_DIR = os.path.join(REPO_ROOT, "Sources")
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+PROVIDER_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCES_DIR = os.path.join(PROVIDER_ROOT, "Sources")
+SCRIPTS_DIR = os.path.join(PROVIDER_ROOT, "scripts")
 
 ALLOWED_SCRIPT_IMPORTS = {
     "hook.py": {"base64", "json", "os", "re", "sqlite3", "sys", "time"},
@@ -255,73 +258,6 @@ class SecurityInvariantTests(unittest.TestCase):
                 code,
                 msg=f"Sources/{filename} must never create SQLite databases",
             )
-
-    def test_gitignore_excludes_binaries_and_local_files(self):
-        gitignore_path = os.path.join(REPO_ROOT, ".gitignore")
-        with open(gitignore_path, encoding="utf-8") as fh:
-            entries = {line.strip() for line in fh if line.strip() and not line.startswith("#")}
-        for required in ("GeminiBarLocal.app/", "debug.jsonl", "DEBUG", "memory.md", "AGENTS.md", "CLAUDE.md"):
-            self.assertIn(required, entries)
-
-    def test_github_workflows_enforce_least_privilege_and_sha_pinning(self):
-        workflows_dir = os.path.join(REPO_ROOT, ".github", "workflows")
-        workflow_files = sorted(
-            f for f in os.listdir(workflows_dir) if f.endswith((".yml", ".yaml"))
-        )
-        self.assertTrue(workflow_files, "Expected workflow files in .github/workflows/")
-
-        uses_re = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
-        sha_pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-
-        for filename in workflow_files:
-            path = os.path.join(workflows_dir, filename)
-            with open(path, encoding="utf-8") as fh:
-                raw = fh.read()
-
-            # Strip comment lines before checking workflow triggers & keys
-            active_lines = [
-                line for line in raw.splitlines() if not line.lstrip().startswith("#")
-            ]
-            active_text = "\n".join(active_lines)
-
-            self.assertNotIn(
-                "pull_request_target",
-                active_text,
-                msg=f"{filename} must NEVER use pull_request_target",
-            )
-            self.assertRegex(
-                active_text,
-                r"(?m)^permissions:\s*\n\s+contents:\s*read\b",
-                msg=f"{filename} must declare top-level permissions: contents: read",
-            )
-            self.assertNotIn(
-                "write-all",
-                active_text,
-                msg=f"{filename} must never grant write-all permissions",
-            )
-            self.assertIn(
-                "timeout-minutes:",
-                active_text,
-                msg=f"{filename} jobs must declare timeout-minutes",
-            )
-
-            for idx, line in enumerate(active_lines):
-                m = uses_re.match(line)
-                if not m:
-                    continue
-                ref = m.group(1)
-                self.assertRegex(
-                    ref,
-                    sha_pin_re,
-                    msg=f"{filename} action {ref!r} must be pinned to a full 40-char commit SHA",
-                )
-                if ref.startswith("actions/checkout@"):
-                    window = "\n".join(active_lines[idx : idx + 5])
-                    self.assertIn(
-                        "persist-credentials: false",
-                        window,
-                        msg=f"{filename} actions/checkout step must set persist-credentials: false",
-                    )
 
 
 if __name__ == "__main__":

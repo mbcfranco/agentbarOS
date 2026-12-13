@@ -1,9 +1,12 @@
-"""Static security-invariant tests for CodexStatus.
+"""Static security-invariant tests for the Codex provider of AIStatus.
 
 These tests enforce the project's core security guarantees on every local run
 and every GitHub pull request so malicious or accidental regressions (network
 calls, Keychain/credential access, dynamic code execution, or unsafe imports)
 are blocked automatically before review.
+
+Repository-wide checks (.gitignore, GitHub workflows, tracked files) live in
+the top-level tests/test_repo_hygiene.py.
 """
 
 import ast
@@ -11,9 +14,9 @@ import os
 import re
 import unittest
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES_DIR = os.path.join(REPO_ROOT, "Sources")
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+PROVIDER_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCES_DIR = os.path.join(PROVIDER_ROOT, "Sources")
+SCRIPTS_DIR = os.path.join(PROVIDER_ROOT, "scripts")
 
 ALLOWED_SCRIPT_IMPORTS = {
     "hook.py": {"json", "os", "re", "sqlite3", "sys", "time"},
@@ -254,48 +257,6 @@ class SecurityInvariantTests(unittest.TestCase):
                 code,
                 msg=f"Sources/{filename} must never create SQLite databases",
             )
-
-    def test_gitignore_excludes_binaries_and_local_files(self):
-        gitignore_path = os.path.join(REPO_ROOT, ".gitignore")
-        with open(gitignore_path, encoding="utf-8") as fh:
-            entries = {line.strip() for line in fh if line.strip() and not line.startswith("#")}
-        for required in ("CodexBarLocal.app/", "debug.jsonl", "DEBUG", "memory.md", "AGENTS.md", "CLAUDE.md"):
-            self.assertIn(required, entries)
-
-    def test_github_workflows_enforce_least_privilege_and_sha_pinning(self):
-        workflows_dir = os.path.join(REPO_ROOT, ".github", "workflows")
-        workflow_files = sorted(
-            f for f in os.listdir(workflows_dir) if f.endswith((".yml", ".yaml"))
-        )
-        self.assertTrue(workflow_files, "Expected workflow files in .github/workflows/")
-
-        uses_re = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
-        sha_pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
-
-        for filename in workflow_files:
-            path = os.path.join(workflows_dir, filename)
-            with open(path, encoding="utf-8") as fh:
-                raw = fh.read()
-
-            active_lines = [
-                line for line in raw.splitlines() if not line.lstrip().startswith("#")
-            ]
-            active_text = "\n".join(active_lines)
-
-            self.assertNotIn("pull_request_target", active_text)
-            self.assertRegex(active_text, r"(?m)^permissions:\s*\n\s+contents:\s*read\b")
-            self.assertNotIn("write-all", active_text)
-            self.assertIn("timeout-minutes:", active_text)
-
-            for idx, line in enumerate(active_lines):
-                m = uses_re.match(line)
-                if not m:
-                    continue
-                ref = m.group(1)
-                self.assertRegex(ref, sha_pin_re)
-                if ref.startswith("actions/checkout@"):
-                    window = "\n".join(active_lines[idx : idx + 5])
-                    self.assertIn("persist-credentials: false", window)
 
 
 if __name__ == "__main__":
