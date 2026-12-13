@@ -1,6 +1,6 @@
 // Migration.swift
 //
-// One-time move of preferences from the older standalone apps into AIStatus.
+// One-time move of preferences from the older standalone apps into agentbarOS.
 //
 //   local.claudebar  -> io.github.mbcfranco.aistatus.claude
 //   local.geminibar  -> io.github.mbcfranco.aistatus.gemini
@@ -8,7 +8,7 @@
 //   local.aistatus   barSlots -> the app's own defaults
 //
 // A provider suite is only filled when it is still empty, so a choice made in
-// AIStatus is never overwritten. Legacy domains are only read, never deleted
+// agentbarOS is never overwritten. Legacy domains are only read, never deleted
 // or changed. The rules are pure (PrefsMigration.plan) and run against a
 // PrefsDomains store, so tests use an in-memory one.
 

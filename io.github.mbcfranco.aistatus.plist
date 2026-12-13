@@ -5,7 +5,7 @@
   <key>Label</key><string>io.github.mbcfranco.aistatus</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Applications/AIStatus.app/Contents/MacOS/AIStatus</string>
+    <string>/Applications/agentbarOS.app/Contents/MacOS/agentbarOS</string>
   </array>
   <!-- Launch on login. KeepAlive false: quitting from the menu stays quit. -->
   <key>RunAtLoad</key><true/>

@@ -130,9 +130,9 @@ struct OnboardingView: View {
     private var subtitle: String {
         switch model.step {
         case .tools:
-            return "Which AI coding tools do you use? AIStatus shows only the ones you pick; the others cost nothing."
+            return "Which AI coding tools do you use? agentbarOS shows only the ones you pick; the others cost nothing."
         case .setup:
-            return "AIStatus reads each tool's sessions through small hooks in the tool's own settings. Here is exactly what would change. Nothing is written until you click Set Up."
+            return "agentbarOS reads each tool's sessions through small hooks in the tool's own settings. Here is exactly what would change. Nothing is written until you click Set Up."
         case .menuBar:
             return "Pick the tools shown in the menu bar. The others stay one click away in the panel, and a small orange dot tells you when one of them is waiting for you."
         }
@@ -145,7 +145,7 @@ struct OnboardingView: View {
                 .frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Welcome to AIStatus").font(.title2.weight(.semibold))
+                    Text("Welcome to agentbarOS").font(.title2.weight(.semibold))
                     Spacer()
                     Text("Step \(model.step.rawValue + 1) of \(OnboardingModel.Step.allCases.count): \(model.step.title)")
                         .font(.callout)
@@ -295,7 +295,7 @@ private struct MenuBarStep: View {
         } header: {
             Text("Show in the menu bar")
         } footer: {
-            Text("You can change tools and pins any time from the gear in the AIStatus panel.")
+            Text("You can change tools and pins any time from the gear in the agentbarOS panel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

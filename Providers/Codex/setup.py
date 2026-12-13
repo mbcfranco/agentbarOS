@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""AIStatus setup for Codex.
+"""agentbarOS setup for Codex.
 
-Registers the AIStatus hook in Codex's global hooks file and copies the hook
+Registers the agentbarOS hook in Codex's global hooks file and copies the hook
 script into the provider's state dir. Implements the setup contract in
 docs/ARCHITECTURE.md section 2:
 
@@ -11,7 +11,7 @@ Prints exactly one JSON object on stdout. Exit code 0 on success, 1 on failure.
 
 What install touches:
     ~/.codex/codex-bar/hook.py   copy of scripts/hook.py
-    ~/.codex/hooks.json          one AIStatus handler per event; the user's own
+    ~/.codex/hooks.json          one agentbarOS handler per event; the user's own
                                  hooks are never changed
 
 Self-contained on purpose (stdlib only, no shared module): the app runs each
@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_SRC = os.path.join(HERE, "scripts")
 SCRIPTS = ("hook.py",)
 
-# Marker: any handler whose command contains this is AIStatus's (it is also
+# Marker: any handler whose command contains this is agentbarOS's (it is also
 # what the older standalone CodexStatus app wrote, so its install is ours too).
 MARK = "codex-bar/hook.py"
 CMD = "python3 ~/.codex/codex-bar/hook.py"
@@ -240,7 +240,7 @@ def hooks_state(root, path):
 
 
 def install_hooks(root, path):
-    """Return a new root with AIStatus handlers present and current."""
+    """Return a new root with agentbarOS handlers present and current."""
     root = copy.deepcopy(root)
     hooks_map = hooks_map_of(root, path)
     for event, desired in desired_events().items():
@@ -252,7 +252,7 @@ def install_hooks(root, path):
             entries.append(copy.deepcopy(desired))
         else:
             # The user bundled their own handlers in our block: keep theirs
-            # where they are and add a clean AIStatus entry.
+            # where they are and add a clean agentbarOS entry.
             handlers = entries[idx].get("hooks")
             others = ([h for h in handlers if not is_our_handler(h)]
                       if isinstance(handlers, list) else [])
@@ -324,15 +324,15 @@ def plan_install():
             actions.append(action(
                 "script", os.path.join(state_dir(), name),
                 "create" if state == "missing" else "update",
-                "copy the AIStatus hook script" if state == "missing"
-                else "refresh the outdated AIStatus hook script",
+                "copy the agentbarOS hook script" if state == "missing"
+                else "refresh the outdated agentbarOS hook script",
                 source_script(name)))
     new_root = install_hooks(root, path)
     if new_root != root:
         exists = os.path.lexists(path)
         actions.append(action(
             "config", path, "update" if exists else "create",
-            "register the AIStatus hook for %d Codex events" % len(desired_events()),
+            "register the agentbarOS hook for %d Codex events" % len(desired_events()),
             json_bytes(new_root)))
     return actions, []
 
@@ -344,19 +344,19 @@ def plan_uninstall(purge):
         root = read_json_object(path)
         new_root = uninstall_hooks(root, path)
         if new_root != root:
-            actions.append(action("config", path, "update", "remove the AIStatus hook entries",
+            actions.append(action("config", path, "update", "remove the agentbarOS hook entries",
                                   json_bytes(new_root)))
     sdir = state_dir()
     if purge:
         if os.path.lexists(sdir):
             actions.append(action("remove", sdir, "remove",
-                                  "remove the AIStatus state dir with its session data"))
+                                  "remove the agentbarOS state dir with its session data"))
     else:
         for name in SCRIPTS:
             p = os.path.join(sdir, name)
             if os.path.lexists(p):
                 actions.append(action("remove", p, "remove",
-                                      "remove the copied AIStatus hook script"))
+                                      "remove the copied agentbarOS hook script"))
     return actions
 
 
@@ -424,7 +424,7 @@ def cmd_status(_args):
     path = hooks_file()
     root = read_json_object(path)
     items = [{"path": os.path.join(state_dir(), name),
-              "description": "AIStatus hook script",
+              "description": "agentbarOS hook script",
               "state": script_state(name)} for name in SCRIPTS]
     items.append({"path": path, "description": "Codex hooks (%d events)" % len(desired_events()),
                   "state": hooks_state(root, path)})

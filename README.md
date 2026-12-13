@@ -1,4 +1,4 @@
-# AIStatus
+# agentbarOS
 
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://github.com/mbcfranco/ai-status)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](#requirements--dependencies)
@@ -18,7 +18,7 @@ Everything runs locally on your Mac with **zero third-party dependencies**, **ze
 - **Lazy provider runtimes**: disabled tools allocate zero stores, zero timers, zero CLI polls, and zero disk scans.
 - **Consistent fixed-size popover UI**: switching between Claude, Gemini, Codex, and Cursor keeps identical window dimensions, position, header alignment, card formatting, interactive daily sparklines with hover details, and footer controls.
 - **Multi-account awareness**: tracks multiple accounts on Claude, Gemini, and Codex with inline aliases, hide/show controls, and per-account breakdowns.
-- **Built-in onboarding & safe setup runner**: detects installed tools, previews exact config edits before writing, creates timestamped backups, preserves user-owned hooks and `statusLine` entries, and cleanly uninstalls only what AIStatus added.
+- **Built-in onboarding & safe setup runner**: detects installed tools, previews exact config edits before writing, creates timestamped backups, preserves user-owned hooks and `statusLine` entries, and cleanly uninstalls only what agentbarOS added.
 - **Pure-vector macOS app icon**: `scripts/make-icon.swift` draws the monochrome 2×2 provider grid (`Claude`, `Codex`, `Antigravity`, `Cursor`) on an all-black macOS squircle via Core Graphics and compiles `AppIcon.icns` at build time.
 - **Automated test & security suite**: pure Swift unit tests, cross-language Python ↔ Swift contract tests, Python AST security allowlists, repository hygiene checks, ShellCheck, CodeQL, and Mach-O binary audits.
 
@@ -59,7 +59,7 @@ flowchart LR
         M4["CursorCore"]
     end
 
-    subgraph Host["AIStatus.app (SwiftUI + AppKit)"]
+    subgraph Host["agentbarOS.app (SwiftUI + AppKit)"]
         HUB["Hub & Priority Rules"]
         BAR["Composed Menu Bar Item"]
         PAN["Fixed-Size Tabbed Popover"]
@@ -128,7 +128,7 @@ cd ai-status
 
 ### First Run
 
-1. **Tools**: AIStatus detects installed tools and lets you toggle which ones to enable.
+1. **Tools**: agentbarOS detects installed tools and lets you toggle which ones to enable.
 2. **Setup**: Review every planned file edit before applying; existing user hooks and `statusLine` entries are preserved untouched, and configs are backed up (`<file>.aistatus-backup-<timestamp>`).
 3. **Menu Bar**: Pin any subset of enabled tools side by side (fixed order: Claude, Gemini, Codex, Cursor). Unpinned tools with a session waiting for you surface an orange dot next to the icons.
 
@@ -136,9 +136,9 @@ cd ai-status
 
 ```bash
 git pull
-./install.sh --autostart      # rebuild and update /Applications/AIStatus.app
+./install.sh --autostart      # rebuild and update /Applications/agentbarOS.app
 
-./install.sh --uninstall      # remove app, LaunchAgent, and AIStatus hooks/scripts
+./install.sh --uninstall      # remove app, LaunchAgent, and agentbarOS hooks/scripts
 ./install.sh --uninstall --keep-hooks
 ```
 
@@ -177,7 +177,7 @@ python3 -m unittest discover -s Providers/Cursor/tests -v
 - **Auditable binary**: after running `./build.sh`, you can verify directly:
 
 ```bash
-BIN="AIStatus.app/Contents/MacOS/AIStatus"
+BIN="agentbarOS.app/Contents/MacOS/agentbarOS"
 strings "$BIN" | grep -iE 'https?://' | sort -u || echo "no URLs — ok"
 nm -u "$BIN" | grep -iE 'SecItem|SecKeychain|URLSession|CFNetwork|NWConnection' || echo "clean — ok"
 ```
@@ -202,4 +202,4 @@ This repository is published publicly so recruiters, peers, and macOS users can 
 
 ## Trademarks
 
-AIStatus is an independent personal project. It is not affiliated with, sponsored by, or endorsed by Anthropic, Google, OpenAI, Anysphere, or xAI. Claude, Claude Code, Gemini, Antigravity, Codex, Cursor, Grok, and other product names are trademarks of their respective owners and are used solely to identify the tools this app monitors.
+agentbarOS is an independent personal project. It is not affiliated with, sponsored by, or endorsed by Anthropic, Google, OpenAI, Anysphere, or xAI. Claude, Claude Code, Gemini, Antigravity, Codex, Cursor, Grok, and other product names are trademarks of their respective owners and are used solely to identify the tools this app monitors.

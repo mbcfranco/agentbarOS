@@ -1,6 +1,6 @@
 // PanelView.swift
 //
-// SwiftUI menu bar popover and @main app entrypoint (standalone build only; AIStatus embeds PanelView).
+// SwiftUI menu bar popover and @main app entrypoint (standalone build only; agentbarOS embeds PanelView).
 
 import AppKit
 import SwiftUI

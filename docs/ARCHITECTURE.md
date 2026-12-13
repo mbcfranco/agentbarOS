@@ -1,13 +1,13 @@
-# AIStatus architecture
+# agentbarOS architecture
 
-AIStatus is one macOS menu bar app for the AI coding tools a person uses:
+agentbarOS is one macOS menu bar app for the AI coding tools a person uses:
 Claude Code, Gemini (Antigravity), Codex and Cursor, in any combination,
 including just one. Everything is local: no network calls of its own, no
 tokens, no Keychain.
 
 ```
 App/                      the menu bar app (module: main)
-  AIStatusApp.swift       @main, menu bar item, panel with one tab per provider
+  AgentbarOSApp.swift       @main, menu bar item, panel with one tab per provider
   Priority.swift          pure rules: bar slots, which tab opens (unit tested)
   Providers.swift         ProviderID registry: enabled set, lazy runtimes
   SetupRunner.swift       runs a provider's setup.py and decodes its JSON
@@ -57,7 +57,7 @@ against a temporary home. The app bundle carries each provider folder in
 | `status` | `{"ok": true, "configured": bool, "items": [{"path", "description", "state"}]}`; `state` is `ok`, `missing`, `outdated` or `foreign` (a user's own statusLine/hook we must not touch) |
 | `plan` | `{"ok": true, "changes": [{"path", "action", "description"}]}`: what `install` would do; writes nothing |
 | `install` | `{"ok": true, "changes": [...], "backups": [path]}`: idempotent |
-| `uninstall` | `{"ok": true, "changes": [...], "backups": [path]}`: removes only what AIStatus added |
+| `uninstall` | `{"ok": true, "changes": [...], "backups": [path]}`: removes only what agentbarOS added |
 
 Rules every `setup.py` follows:
 
@@ -93,7 +93,7 @@ State dirs (unchanged from the standalone apps, so existing data keeps working):
   terminal CLI for plan quota via `grok usage --json` and the account label via
   `grok whoami --format json`. The tab displays the CLI's actual quota period.
   The hub’s five-hour ranking uses only five-hour readings.
-- For Cursor token usage and session enrichment, AIStatus opens Cursor's local
+- For Cursor token usage and session enrichment, agentbarOS opens Cursor's local
   SQLite stores (`state.vscdb` and `ai-code-tracking.db`) read-only
   (`mode=ro&immutable=1`) and reads only non-secret composer token counts,
   model names, conversation titles, context percentages, and workspace project

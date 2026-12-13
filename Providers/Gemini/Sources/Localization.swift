@@ -101,7 +101,7 @@ enum L10n {
     // Footer & menus
     static var refresh: String { "Refresh" }
     static var menuBar: String { "Menu bar" }
-    static var quit: String { "Quit AIStatus" }
+    static var quit: String { "Quit agentbarOS" }
 
     // Menu bar modes
     static var modeIconOnly: String { "Icon only" }

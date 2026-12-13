@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds AIStatus.app: ONE menu bar item for the AI coding tools you use
+# Builds agentbarOS.app: ONE menu bar item for the AI coding tools you use
 # (Claude Code, Gemini / Antigravity, Codex, Cursor).
 #
 # Each provider lives in Providers/<Name>/Sources and is compiled as its own
@@ -10,7 +10,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-APP="AIStatus.app"
+APP="agentbarOS.app"
 BIN_DIR="$APP/Contents/MacOS"
 MIN_MACOS="13.0"
 BUILD="build"
@@ -52,10 +52,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>AIStatus</string>
-  <key>CFBundleDisplayName</key><string>AIStatus</string>
+  <key>CFBundleName</key><string>agentbarOS</string>
+  <key>CFBundleDisplayName</key><string>agentbarOS</string>
   <key>CFBundleIdentifier</key><string>io.github.mbcfranco.aistatus</string>
-  <key>CFBundleExecutable</key><string>AIStatus</string>
+  <key>CFBundleExecutable</key><string>agentbarOS</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
@@ -90,13 +90,13 @@ if [ -f scripts/make-icon.swift ] && command -v iconutil >/dev/null; then
   iconutil -c icns "$BUILD/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 fi
 
-echo "Compiling AIStatus..."
+echo "Compiling agentbarOS..."
 swiftc -O -parse-as-library \
   "${SDK_FLAGS[@]}" -target "$TARGET" \
   -I "$BUILD/mod" -L "$BUILD/mod" \
   -lClaudeCore -lGeminiCore -lCodexCore -lCursorCore \
   -framework SwiftUI -framework AppKit -framework CryptoKit -lsqlite3 \
-  -o "$BIN_DIR/AIStatus" \
+  -o "$BIN_DIR/agentbarOS" \
   App/*.swift
 
 # Clear extended attributes (iCloud Desktop / FinderInfo breaks codesign).
