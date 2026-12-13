@@ -142,9 +142,12 @@ public final class Store: ObservableObject {
     var waitingCount: Int { sessions.filter { $0.state == .waiting }.count }
     var workingCount: Int { sessions.filter { $0.state == .working }.count }
 
-    /// Orange while a session needs the user, green after a finished turn.
+    /// One color for the icon AND its number, the same pattern as the other
+    /// providers (GeminiStatus is the reference). Precedence: critical quota
+    /// (>=85%) > warning quota (>=60%) or waiting session (orange) > done
+    /// session (green) > labelColor.
     static func resolveBarTint(sessionState: SessionState, quotaPercent: Double? = nil) -> NSColor {
-        if let quotaPercent, quotaPercent >= 85 { return .systemRed }
+        if let quotaPercent, quotaPercent >= 85 { return .barCritical }
         if let quotaPercent, quotaPercent >= 60 { return .systemOrange }
         switch sessionState {
         case .waiting: return .systemOrange
@@ -154,7 +157,7 @@ public final class Store: ObservableObject {
     }
 
     var menuBarTint: NSColor {
-        let quota = Settings.shared.usageBarMode == .quota ? grokQuota.reading : nil
+        let quota = Settings.shared.usageBarMode.showsQuota ? grokQuota.reading : nil
         return Self.resolveBarTint(sessionState: headline, quotaPercent: quota?.usedPercent)
     }
 

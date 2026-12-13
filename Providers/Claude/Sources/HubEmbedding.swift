@@ -40,7 +40,8 @@ extension Store {
 
     /// The same image the standalone app puts in the menu bar.
     public func hubBarImage() -> NSImage {
-        MenuIcon.image(state: headline, lines: menuLines, phase: pulse.phase)
+        MenuIcon.image(state: headline, lines: menuLines, phase: pulse.phase,
+                       tint: menuBarTint)
     }
 
     /// Fires on any change that can alter the snapshot or the image, including

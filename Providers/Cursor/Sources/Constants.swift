@@ -2,6 +2,7 @@
 //
 // Paths and cadence for Cursor session tracking and local usage scanning.
 
+import AppKit
 import Foundation
 
 enum K {
@@ -57,4 +58,14 @@ enum K {
         URL(fileURLWithPath: "/Applications/Cursor.app"),
         home.appendingPathComponent("Applications/Cursor.app"),
     ]
+}
+
+extension NSColor {
+    /// The critical red the other providers use in the menu bar: coral in dark
+    /// mode, crimson in light mode, so it stays readable over any wallpaper.
+    static let barCritical = NSColor(name: "barCritical") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 1.00, green: 0.45, blue: 0.39, alpha: 1)
+            : NSColor(srgbRed: 0.72, green: 0.08, blue: 0.05, alpha: 1)
+    }
 }
