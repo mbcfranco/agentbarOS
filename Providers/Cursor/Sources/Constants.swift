@@ -1,7 +1,6 @@
 // Constants.swift
 //
-// Paths and cadence for the Cursor provider. Everything it reads lives in its
-// own state dir, written by scripts/hook.py from Cursor's hooks.
+// Paths and cadence for Cursor session tracking and imported usage.
 
 import Foundation
 
@@ -24,11 +23,15 @@ enum K {
     /// Session files older than this are deleted from the state dir.
     static let deleteAfter: TimeInterval = 60 * 60 * 24
 
-    // Directories (read/write boundary: ~/.cursor/cursor-bar only)
+    // Provider-owned state
     static let home = FileManager.default.homeDirectoryForCurrentUser
     static let cursorDir = home.appendingPathComponent(".cursor")
     static let stateDir = cursorDir.appendingPathComponent("cursor-bar")
     static let sessionsDir = stateDir.appendingPathComponent("sessions")
+    static let usageFile = stateDir.appendingPathComponent("usage", isDirectory: true)
+        .appendingPathComponent("report.json")
+
+    static let usageDashboard = URL(string: "https://cursor.com/dashboard/usage")!
 
     /// Where Cursor.app usually lives; used only to open a session's folder in it.
     static let appCandidates: [URL] = [

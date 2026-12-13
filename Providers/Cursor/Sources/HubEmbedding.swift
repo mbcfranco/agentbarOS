@@ -16,9 +16,9 @@ public struct HubSnapshot {
     public let working: Bool
     /// Newest update among the sessions shown.
     public let lastActivity: Date?
-    /// Always nil: Cursor's usage lives in its online dashboard.
+    /// The imported activity report has no five-hour quota.
     public let fiveHourPct: Double?
-    /// There is no usage reading at all, so it is never fresh.
+    /// No quota reading is available.
     public let stale: Bool
 }
 
@@ -35,7 +35,7 @@ extension Store {
 
     /// The image this provider puts in the menu bar.
     public func hubBarImage() -> NSImage {
-        MenuIcon.image(state: headline, tint: menuBarTint, phase: pulse.phase)
+        MenuIcon.image(state: headline, text: menuBarText, tint: menuBarTint, phase: pulse.phase)
     }
 
     /// Fires on any change that can alter the snapshot or the image, including

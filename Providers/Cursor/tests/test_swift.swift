@@ -199,6 +199,77 @@ private func verifyContract(sessionsDir: String) {
     check(list.first?.id == "contract-error", "contract: waiting sorts first")
 }
 
+private func testUsageReport() throws {
+    let csv = [
+        "Date,User,Cloud Agent ID,Kind,Model,Total Tokens,Cost",
+        #"2026-03-16T22:59:59.000Z,"User, One",agent-123,Included,composer-2,"1,250",Included"#,
+        #"2026-03-16T23:01:00Z,"User ""Two""",agent-456,On-Demand,composer-2,250,$0.0035"#,
+        #"2026-03-17T00:31:00Z,"User"# + "\n" + #"Name",agent-789,Included,example-model,120,-"#,
+        "2026-03-16T22:25:00Z,,agent-zero,On-Demand,example-model,50,$0.00",
+        "2026-03-05T08:25:00Z,,agent-older,On-Demand,old-model,400,$1.00",
+        "2026-03-17T12:00:00Z,,agent-invalid,Included,composer-2,\"1,2\",-",
+    ].joined(separator: "\r\n")
+    let timeZone = TimeZone(identifier: "Europe/Paris")!
+    let now = Parse.date("2026-03-17T14:00:00Z")!
+    let imported = try UsageFile.parse(Data(("\u{feff}" + csv).utf8), now: now, timeZone: timeZone)
+    let today = imported.report(for: .today, now: now)
+    let week = imported.report(for: .week, now: now)
+    let month = imported.report(for: .month, now: now)
+
+    check(imported.skippedRows == 1, "invalid row is counted and skipped")
+    check(imported.today(now: now) == today.total, "menu bar and report agree")
+    check(today.total.tokens == 370, "today follows the local date boundary")
+    check(today.total.events == 2, "multiline quoted field parses as one row")
+    check(today.total.reportedCost == Decimal(string: "0.0035"), "reported sub-cent charge is preserved")
+    check(today.total.costEntries == 1, "missing prices stay missing")
+    check(week.total.tokens == 1670 && month.total.tokens == 2070, "relative periods include the right days")
+    check(week.daily.count == 7 && week.daily[0].total.tokens == 0, "chart fills days without entries")
+    check(week.models.map(\.name) == ["composer-2", "example-model"], "model breakdown is ranked by tokens")
+    check(week.models.last?.total.reportedCost == 0, "numeric zero remains a reported price")
+    check(UsageBarMode.icon.text(for: today.total).isEmpty, "icon-only mode suppresses totals")
+    check(UsageBarMode.cost.text(for: today.total).hasSuffix(" tok"), "partial cost falls back to tokens in the bar")
+    check(UsageBarMode.cost.text(for: UsageTotal()).isEmpty, "no current rows means no numeric badge")
+
+    let noCosts = "Total Tokens,Date,Model\n42,2026-03-17T08:25:00Z,example-model"
+    let unpriced = try UsageFile.parse(Data(noCosts.utf8), now: now, timeZone: timeZone)
+    check(unpriced.today(now: now).tokens == 42, "supports reordered columns without cost")
+    check(unpriced.today(now: now).reportedCost == nil, "missing cost column stays unpriced")
+}
+
+private func testUsageReplacement() throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("export.csv")
+    let destination = root.appendingPathComponent("usage/report.json")
+    let header = "Date,User,Model,Total Tokens,Cost\n"
+    let isoDate = "2026-03-17T12:00:00Z"
+    let date = Parse.date(isoDate)!
+    func write(_ csv: String) throws { try Data(csv.utf8).write(to: source) }
+
+    try write(header + "\(isoDate),user@example.com,example-model,100,$0.25")
+    let initial = try UsageFile.replace(with: source, at: destination)
+    let saved = try String(contentsOf: destination, encoding: .utf8)
+    check(!saved.contains("user@example.com"), "report cache discards user identifiers")
+    check(initial.today(now: date).tokens == 100, "initial export imports")
+
+    for badCSV in ["Other,Columns\n1,2", header + "\"unclosed", header + "bad date,,example-model,10,-"] {
+        try write(badCSV)
+        do {
+            _ = try UsageFile.replace(with: source, at: destination)
+            check(false, "invalid replacement is rejected")
+        } catch is UsageImportError {
+            check(UsageFile.read(from: destination)?.today(now: date).tokens == 100,
+                  "invalid replacement keeps the last good report")
+        }
+    }
+
+    try write(header + "\(isoDate),,example-model,250,$0.75")
+    _ = try UsageFile.replace(with: source, at: destination)
+    let restored = UsageFile.read(from: destination)
+    check(restored?.today(now: date).tokens == 250, "reload reads only the new report")
+    check(restored?.today(now: date).reportedCost == Decimal(string: "0.75"), "reported costs survive a reload")
+}
+
 @main
 struct SwiftTestRunner {
     static func main() {
@@ -214,6 +285,8 @@ struct SwiftTestRunner {
             runTest("expiry_rules") { testExpiry() }
             runTest("read_sort_and_prune") { try testReadSortAndPrune() }
             runTest("tint_and_icon") { testTintAndIcon() }
+            runTest("cursor_usage_report") { try testUsageReport() }
+            runTest("cursor_usage_replacement") { try testUsageReplacement() }
         }
         if failures.isEmpty {
             print("OK: \(passedCount) Swift assertions passed.")

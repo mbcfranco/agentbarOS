@@ -89,5 +89,7 @@ State dirs (unchanged from the standalone apps, so existing data keeps working):
 
 - No network access, no tokens, no Keychain, no reading of auth files.
   Usage comes from each tool's own local CLI or files.
-- Cursor: sessions only (via Cursor hooks). Its usage lives in Cursor's online
-  dashboard and would need the user's login token, so AIStatus does not show it.
+- Cursor reads live sessions from its hooks and accepts a Usage CSV selected by
+  the user. It saves only daily per-model totals and import metadata in
+  `~/.cursor/cursor-bar/usage/report.json`. Plan limits stay in the Cursor
+  dashboard. The report never participates in the five-hour quota ranking.
