@@ -43,7 +43,7 @@ reports through its own CLI:
 
 With the Grok Build terminal CLI installed and signed in, AIStatus polls
 `grok usage --json` to show the account’s quota period, percentage used, and
-reset date for the shared plan pool used by Grok 4.7 and Composer 2.5.
+reset date for the plan allowance.
 The CLI handles sign-in. Select **Grok Build plan quota** in the
 **Menu bar** menu to show the percentage in the menu bar.
 

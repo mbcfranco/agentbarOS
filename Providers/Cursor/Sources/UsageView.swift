@@ -29,9 +29,6 @@ struct GrokQuotaCard: View {
             }
             switch state {
             case .available(let quota):
-                Text(GrokBuildModel.names).font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .help("These models draw from the same plan quota.")
                 limitBar(quota)
             case .loading:
                 status("Checking plan quota…")

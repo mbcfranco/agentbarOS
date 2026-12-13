@@ -1,6 +1,6 @@
 import Foundation
 
-enum GrokBuildModel: String, CaseIterable {
+enum GrokBuildModel: String {
     case grok47 = "Grok 4.7"
     case composer25 = "Composer 2.5"
 
@@ -14,8 +14,6 @@ enum GrokBuildModel: String, CaseIterable {
         default: return nil
         }
     }
-
-    static var names: String { allCases.map(\.rawValue).joined(separator: " · ") }
 }
 
 enum UsageModelScope: String, CaseIterable, Identifiable {
