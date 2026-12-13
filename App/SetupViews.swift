@@ -6,26 +6,6 @@
 
 import SwiftUI
 
-/// Rounded box in the same style as the provider panels' cards.
-struct SetupCard<Content: View>: View {
-    private let content: Content
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09))
-            )
-    }
-}
-
 /// A file path, small and selectable.
 struct PathText: View {
     let path: String

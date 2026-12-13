@@ -176,7 +176,6 @@ struct HubPanel: View {
     static let height: CGFloat = 620
 
     @ObservedObject var hub: Hub
-    /// Tab shown; set when the panel opens, then by clicking a tab.
     @State private var current: ProviderID = .claude
 
     var body: some View {
@@ -187,12 +186,12 @@ struct HubPanel: View {
                     .frame(width: Self.width)
             case .single(let p):
                 VStack(spacing: 0) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 2) {
                         Spacer(minLength: 0)
                         SettingsButton()
                     }
                     .padding(.horizontal, 10)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                     hub.runtimes[p]?.panel()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
@@ -203,21 +202,24 @@ struct HubPanel: View {
                     tabs(ids, shown: shown)
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
+                        .padding(.bottom, 2)
                     hub.runtimes[shown]?.panel()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .frame(width: Self.width, height: Self.height, alignment: .top)
             }
         }
+        // The same frosted material as native menus and Control Center: the
+        // window behind is blurred instead of showing through the numbers.
+        .background(VisualEffectBackground(material: .menu))
         .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 
     private func tabs(_ ids: [ProviderID], shown: ProviderID) -> some View {
-        HStack(spacing: 4) {
-            ProviderTabs(ids: ids, snapshots: hub.snapshots, selected: shown, pinned: hub.slots) { provider in
+        HStack(spacing: 6) {
+            ProviderTabs(ids: ids, snapshots: hub.snapshots, selected: shown) { provider in
                 current = provider
             }
-            Spacer(minLength: 4)
             BarToggle(onBar: hub.isOnBar(shown), title: shown.displayName,
                       replaces: hub.isOnBar(shown) ? nil
                           : (hub.slots.count >= BarSlots.capacity ? hub.slots.first?.displayName : nil),
@@ -229,26 +231,48 @@ struct HubPanel: View {
     }
 }
 
+/// NSVisualEffectView behind the panel. SwiftUI's materials blend within the
+/// window; `.behindWindow` blurs what is under it, as system menus do.
+struct VisualEffectBackground: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        v.material = material
+    }
+}
+
+/// The provider tabs: a native segmented control, like the switchers in
+/// System Settings. A provider with a session waiting for you gets a dot.
 struct ProviderTabs: View {
     let ids: [ProviderID]
     let snapshots: [ProviderID: Snapshot]
     let selected: ProviderID
-    let pinned: [ProviderID]
     let select: (ProviderID) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        Picker("", selection: Binding(get: { selected }, set: { select($0) })) {
             ForEach(ids) { provider in
-                TabButton(provider: provider, snapshot: snapshots[provider] ?? Snapshot(),
-                          selected: provider == selected, onBar: pinned.contains(provider)) {
-                    select(provider)
-                }
+                let waiting = snapshots[provider]?.waiting == true
+                Text(waiting ? "\(provider.displayName) •" : provider.displayName)
+                    .help(waiting ? "\(provider.displayName): waiting for you" : provider.displayName)
+                    .tag(provider)
             }
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.regular)
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// Nothing enabled yet: one way forward.
 struct EmptyPanel: View {
     var body: some View {
         VStack(spacing: 10) {
@@ -256,101 +280,58 @@ struct EmptyPanel: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 24, height: 24)
+                .frame(width: 28, height: 28)
                 .foregroundStyle(.secondary)
             Text("No tools enabled")
                 .font(.headline)
             Text("Choose the AI coding tools AIStatus shows in the menu bar.")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Set up AIStatus…") { AppWindows.shared.showOnboarding() }
+            Button("Set Up AIStatus…") { AppWindows.shared.showOnboarding() }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
+                .controlSize(.large)
+                .padding(.top, 4)
+            Divider().padding(.vertical, 4)
             HStack {
                 Button("Settings…") { AppWindows.shared.showSettings() }
                 Spacer()
                 Button("Quit AIStatus") { NSApplication.shared.terminate(nil) }
             }
             .buttonStyle(.borderless)
-            .font(.caption)
-            .padding(.top, 4)
         }
         .padding(16)
+        .background(VisualEffectBackground(material: .menu))
     }
 }
 
-/// Small gear that opens AIStatus Settings.
-struct SettingsButton: View {
-    @State private var hovering = false
-
-    var body: some View {
-        Button { AppWindows.shared.showSettings() } label: {
-            Image(systemName: "gearshape")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovering ? Color.primary : Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(hovering ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("AIStatus Settings")
-    }
-}
-
-/// One tab: name and usage, with an orange dot when a session waits for you.
-struct TabButton: View {
-    let provider: ProviderID
-    let snapshot: Snapshot
-    let selected: Bool
-    let onBar: Bool
+/// Icon button in the style of native popover toolbars: borderless, with
+/// the system's hover and pressed states.
+struct PanelIconButton: View {
+    let systemImage: String
+    let help: String
+    var disabled = false
     let action: () -> Void
-    @State private var hovering = false
-
-    private var name: some View {
-        Text(provider.displayName)
-            .font(.caption.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .fixedSize(horizontal: true, vertical: false)
-    }
-
-    @ViewBuilder private var waitingDot: some View {
-        if snapshot.waiting {
-            Circle().fill(Color.orange).frame(width: 6, height: 6)
-                .accessibilityLabel("Waiting for you")
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: 4) {
-            waitingDot
-            name
-        }
-    }
 
     var body: some View {
         Button(action: action) {
-            label
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(selected ? 0.10 : (hovering ? 0.06 : 0)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(selected ? 0.14 : 0))
-            )
-            .contentShape(Rectangle())
+            Image(systemName: systemImage)
+                .font(.system(size: 13))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-        .help(onBar ? "\(provider.displayName): on the menu bar" : "\(provider.displayName): not on the menu bar")
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .disabled(disabled)
+        .help(help)
+    }
+}
+
+struct SettingsButton: View {
+    var body: some View {
+        PanelIconButton(systemImage: "gearshape", help: "AIStatus Settings") {
+            AppWindows.shared.showSettings()
+        }
     }
 }
 
@@ -363,7 +344,6 @@ struct BarToggle: View {
     /// The only provider left on the bar: it can't be removed.
     let isLast: Bool
     let action: () -> Void
-    @State private var hovering = false
 
     private var help: String {
         if isLast { return "\(title) is on the menu bar (at least one must stay)" }
@@ -373,21 +353,8 @@ struct BarToggle: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: onBar ? "pin.fill" : "pin")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(onBar || hovering ? Color.primary : Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(hovering && !isLast ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isLast)
-        .onHover { hovering = $0 }
-        .help(help)
+        PanelIconButton(systemImage: onBar ? "pin.fill" : "pin", help: help,
+                        disabled: isLast, action: action)
     }
 }
 
