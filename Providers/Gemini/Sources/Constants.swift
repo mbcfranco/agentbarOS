@@ -7,7 +7,7 @@ import CryptoKit
 import Foundation
 
 enum K {
-    static let bundleID = "local.geminibar"
+    static let bundleID = "io.github.mbcfranco.aistatus"
     static let unassignedAccountKey = "__unassigned__"
 
     // Cadence & backoff

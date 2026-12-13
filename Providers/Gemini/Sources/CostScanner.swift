@@ -3,7 +3,7 @@
 // Incremental local transcript scanner for Antigravity CLI, IDE, and App.
 // Reads ~/.gemini/{antigravity-cli,antigravity-ide,antigravity}/brain/*/.system_generated/logs/transcript.jsonl
 // using POSIX read(2) with per-file byte offsets and autoreleasepool blocks
-// (matching ClaudeStatus's low-memory design).
+// (matching the Claude provider's low-memory design).
 //
 // Thread safety: all internal state is guarded by `lock`. I/O and parsing run
 // into local buffers outside the lock and merge atomically at the end of scan().
@@ -33,7 +33,7 @@ enum Pricing {
         ("gemini-3.5-flash", ModelRate(inputPerMillion: 0.50, outputPerMillion: 3.00, cacheReadMultiplier: 0.10)),
         ("gemini-3.6-flash", ModelRate(inputPerMillion: 0.50, outputPerMillion: 3.00, cacheReadMultiplier: 0.10)),
         // Third-party models accessible via Antigravity (Anthropic list prices,
-        // same table as ClaudeBarLocal). Order matters: entries are matched in
+        // same table as the Claude provider). Order matters: entries are matched in
         // order, so the older Opus generations (3x the current price) come first.
         ("claude-opus-4-1",  ModelRate(inputPerMillion: 15.0, outputPerMillion: 75.0, cacheReadMultiplier: 0.10)),
         ("claude-opus-4-0",  ModelRate(inputPerMillion: 15.0, outputPerMillion: 75.0, cacheReadMultiplier: 0.10)),
