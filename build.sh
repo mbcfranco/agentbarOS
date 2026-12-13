@@ -1,26 +1,14 @@
 #!/bin/bash
-# Builds AIStatus.app: ONE menu bar item for Claude Code, Gemini (Antigravity)
-# and Codex.
+# Builds AIStatus.app: ONE menu bar item for the AI coding tools you use
+# (Claude Code, Gemini / Antigravity, Codex, Cursor).
 #
-# Each provider is compiled as a Swift module straight from its own repository
-# (claude-status, gemini-status, codex-status), from a committed git ref, so the
-# code lives in one place only and a half-edited working tree of another agent
-# never leaks into the build.
-#
-#   CLAUDE_REPO / GEMINI_REPO / CODEX_REPO   where each repo lives
-#   CLAUDE_REF  / GEMINI_REF  / CODEX_REF    which ref to build (default: dev)
+# Each provider lives in Providers/<Name>/Sources and is compiled as its own
+# Swift module (ClaudeCore, GeminiCore, ...); App/ is the menu bar app itself.
 #
 # Requires only: xcode-select --install
 set -euo pipefail
 
 cd "$(dirname "$0")"
-
-CLAUDE_REPO="${CLAUDE_REPO:-$HOME/Desktop/ClaudeStatus}"
-GEMINI_REPO="${GEMINI_REPO:-../gemini-status}"
-CODEX_REPO="${CODEX_REPO:-../codex-status}"
-CLAUDE_REF="${CLAUDE_REF:-dev}"
-GEMINI_REF="${GEMINI_REF:-dev}"
-CODEX_REF="${CODEX_REF:-dev}"
 
 APP="AIStatus.app"
 BIN_DIR="$APP/Contents/MacOS"
@@ -39,23 +27,7 @@ source ./select-sdk.sh
 select_sdk "$TARGET" || exit 1
 
 rm -rf "$BUILD" "$APP"
-mkdir -p "$BUILD/src" "$BUILD/mod" "$BIN_DIR" "$APP/Contents/Resources"
-
-# export <name> <repo> <ref> <paths...>: the committed files only.
-export_src() {
-  local name="$1" repo="$2" ref="$3"
-  shift 3
-  git -C "$repo" rev-parse --verify --quiet "$ref^{commit}" >/dev/null \
-    || { echo "$repo: ref '$ref' not found" >&2; exit 1; }
-  mkdir -p "$BUILD/src/$name"
-  git -C "$repo" archive "$ref" -- "$@" | tar -x -C "$BUILD/src/$name"
-  echo "  $name  $(git -C "$repo" rev-parse --short "$ref")  ($ref)"
-}
-
-echo "Sources:"
-export_src claude "$CLAUDE_REPO" "$CLAUDE_REF" ClaudeBarLocal.swift HubEmbedding.swift
-export_src gemini "$GEMINI_REPO" "$GEMINI_REF" Sources
-export_src codex "$CODEX_REPO" "$CODEX_REF" Sources
+mkdir -p "$BUILD/mod" "$BIN_DIR" "$APP/Contents/Resources"
 
 # build_module <ModuleName> <files...>
 build_module() {
@@ -69,10 +41,11 @@ build_module() {
     "$@"
 }
 
-echo "Compiling modules (${ARCH}, macOS ${MIN_MACOS}+)..."
-build_module ClaudeCore "$BUILD/src/claude/ClaudeBarLocal.swift" "$BUILD/src/claude/HubEmbedding.swift"
-build_module GeminiCore "$BUILD"/src/gemini/Sources/*.swift
-build_module CodexCore "$BUILD"/src/codex/Sources/*.swift
+echo "Compiling provider modules (${ARCH}, macOS ${MIN_MACOS}+)..."
+build_module ClaudeCore Providers/Claude/Sources/*.swift
+build_module GeminiCore Providers/Gemini/Sources/*.swift
+build_module CodexCore Providers/Codex/Sources/*.swift
+build_module CursorCore Providers/Cursor/Sources/*.swift
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -81,8 +54,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>AIStatus</string>
   <key>CFBundleDisplayName</key><string>AIStatus</string>
-  <key>CFBundleIdentifier</key><string>local.aistatus</string>
+  <key>CFBundleIdentifier</key><string>io.github.mbcfranco.aistatus</string>
   <key>CFBundleExecutable</key><string>AIStatus</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -93,14 +67,37 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Each provider's setup.py and hook scripts go in the bundle, so the app can
+# set a tool up (Settings > Tools, onboarding) without the repo around.
+for dir in Providers/*/; do
+  name="$(basename "$dir")"
+  dest="$APP/Contents/Resources/Providers/$name"
+  if [ -f "$dir/setup.py" ]; then
+    mkdir -p "$dest"
+    cp "$dir/setup.py" "$dest/setup.py"
+  fi
+  if [ -d "$dir/scripts" ]; then
+    mkdir -p "$dest"
+    rsync -a --exclude '__pycache__' --exclude '*.pyc' "$dir/scripts/" "$dest/scripts/"
+  fi
+done
+
+# Build the app icon (.icns) from pure vector geometry if iconutil is available.
+if [ -f scripts/make-icon.swift ] && command -v iconutil >/dev/null; then
+  swiftc -O "${SDK_FLAGS[@]}" -target "$TARGET" \
+    -framework AppKit -o "$BUILD/make-icon" scripts/make-icon.swift
+  "$BUILD/make-icon" "$BUILD/AppIcon.iconset"
+  iconutil -c icns "$BUILD/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+fi
+
 echo "Compiling AIStatus..."
 swiftc -O -parse-as-library \
   "${SDK_FLAGS[@]}" -target "$TARGET" \
   -I "$BUILD/mod" -L "$BUILD/mod" \
-  -lClaudeCore -lGeminiCore -lCodexCore \
+  -lClaudeCore -lGeminiCore -lCodexCore -lCursorCore \
   -framework SwiftUI -framework AppKit -framework CryptoKit -lsqlite3 \
   -o "$BIN_DIR/AIStatus" \
-  Sources/*.swift
+  App/*.swift
 
 # Clear extended attributes (iCloud Desktop / FinderInfo breaks codesign).
 xattr -cr "$APP" 2>/dev/null || true
