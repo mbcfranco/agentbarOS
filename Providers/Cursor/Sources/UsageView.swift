@@ -8,30 +8,19 @@ struct GrokQuotaCard: View {
     var body: some View {
         Card {
             HStack {
-                Text(state.reading?.title ?? "Plan quota").font(.caption.weight(.semibold))
+                Text("Usage limits").font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Link("Grok Build", destination: K.grokUsageDashboard)
+                Link("Dashboard", destination: K.grokUsageDashboard)
                     .font(.caption2)
                     .help("Open the Grok usage dashboard")
             }
             switch state {
             case .available(let quota):
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(quota.formattedPercent)
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                    Text("used").font(.caption2).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    if let reset = quota.resetsAt {
-                        Text("Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ProgressView(value: min(quota.usedPercent, 100), total: 100)
-                    .progressViewStyle(.linear)
-                    .tint(quota.usedPercent >= 85 ? .red : quota.usedPercent >= 60 ? .orange : .accentColor)
-                    .accessibilityLabel("Grok Build plan quota")
+                Text(GrokBuildModel.names).font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .help("These models draw from the same plan quota.")
+                limitBar(quota)
             case .loading:
                 status("Checking plan quota…")
             case .cliMissing:
@@ -42,6 +31,35 @@ struct GrokQuotaCard: View {
                 status("The Grok Build CLI could not read your plan quota.")
             }
         }
+    }
+
+    private func limitBar(_ quota: GrokQuota) -> some View {
+        let color: Color = quota.usedPercent >= 85 ? .red : quota.usedPercent >= 60 ? .orange : .green
+        let fill = min(quota.usedPercent / 100, 1)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(quota.title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(quota.formattedPercent)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(color)
+            }
+            GeometryReader { area in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.18))
+                    Capsule().fill(color).frame(width: area.size.width * fill)
+                }
+            }
+            .frame(height: 5)
+            .accessibilityHidden(true)
+            if let reset = quota.resetsAt {
+                Text("Resets in \(reset, style: .relative)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .help(reset.formatted(date: .abbreviated, time: .shortened))
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func status(_ message: String) -> some View {
@@ -57,12 +75,14 @@ struct UsageCard: View {
     @ObservedObject private var settings = Settings.shared
 
     var body: some View {
+        let history = store.usage?.report(for: settings.usagePeriod, scope: settings.usageModelScope)
         Card {
             HStack {
-                Text("Usage history").font(.caption.weight(.semibold))
+                Text(history?.total.reportedCost == nil ? "Token history" : "Cost & tokens")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if store.usage != nil {
+                if history != nil {
                     Picker("Usage period", selection: $settings.usagePeriod) {
                         ForEach(UsagePeriod.allCases) { period in
                             Text(period.title).tag(period)
@@ -75,8 +95,16 @@ struct UsageCard: View {
                 }
             }
 
-            if let usage = store.usage {
-                report(usage.report(for: settings.usagePeriod), timeZone: usage.timeZone)
+            if let usage = store.usage, let history {
+                Picker("Models", selection: $settings.usageModelScope) {
+                    ForEach(UsageModelScope.allCases) { scope in
+                        Text(scope.title).tag(scope)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                report(history, timeZone: usage.timeZone)
                 importDetails(usage)
             } else {
                 Text("Export a CSV from Cursor’s Usage dashboard to see tokens and any reported costs here.")
@@ -110,24 +138,29 @@ struct UsageCard: View {
     private func report(_ report: UsageReport, timeZone: TimeZone) -> some View {
         let total = report.total
         if total.events == 0 {
-            Text("No imported usage in this period.")
+            Text(settings.usageModelScope == .featured
+                 ? "No Grok 4.7 or Composer 2.5 usage in this period."
+                 : "No imported usage in this period.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(UsageFormat.tokens(total.tokens))
-                    .font(.title3.monospacedDigit().weight(.semibold))
-                    .help(total.tokens.formatted() + " tokens")
-                Text("tokens").font(.caption2).foregroundStyle(.secondary)
-                Spacer(minLength: 4)
                 if let cost = total.reportedCost {
-                    Text(UsageFormat.dollars(cost) + " reported")
-                        .font(.caption.monospacedDigit())
+                    Text(UsageFormat.dollars(cost))
+                        .font(.title3.monospacedDigit().weight(.semibold))
                         .help("Reported cost for \(total.costEntries) of \(total.events) entries")
+                    Text("· \(UsageFormat.tokens(total.tokens)) tokens")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    Text(UsageFormat.tokens(total.tokens))
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                        .help(total.tokens.formatted() + " tokens")
+                    Text("tokens").font(.caption2).foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 4)
             }
-            if report.daily.count > 1, total.tokens > 0 {
-                sparkline(report.daily, timeZone: timeZone)
+            if report.daily.count > 1 {
+                sparkline(report, timeZone: timeZone)
             }
             if total.costEntries < total.events {
                 Text(total.costEntries == 0
@@ -140,22 +173,31 @@ struct UsageCard: View {
         }
     }
 
-    private func sparkline(_ days: [(date: Date, total: UsageTotal)], timeZone: TimeZone) -> some View {
-        let peak = Double(max(days.map { $0.total.tokens }.max() ?? 0, 1))
-        let dateFormat = Date.FormatStyle(timeZone: timeZone).month(.abbreviated).day()
-        return HStack(alignment: .bottom, spacing: 2) {
-            ForEach(days.indices, id: \.self) { index in
-                let day = days[index]
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(index == days.count - 1 ? Color.accentColor : Color.secondary.opacity(0.42))
-                    .frame(height: max(1, 23 * Double(day.total.tokens) / peak))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .contentShape(Rectangle())
-                    .help("\(day.date.formatted(dateFormat)) · \(day.total.tokens.formatted()) tokens")
-            }
+    @ViewBuilder
+    private func sparkline(_ report: UsageReport, timeZone: TimeZone) -> some View {
+        let days = report.daily
+        let showCosts = report.total.costEntries == report.total.events && (report.total.reportedCost ?? 0) > 0
+        let values = days.map { day in
+            showCosts ? NSDecimalNumber(decimal: day.total.reportedCost ?? 0).doubleValue : Double(day.total.tokens)
         }
-        .frame(height: 23)
-        .accessibilityHidden(true)
+        let dateFormat = Date.FormatStyle(timeZone: timeZone).month(.abbreviated).day()
+        if let peak = values.max(), peak > 0 {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(days.indices, id: \.self) { index in
+                    let day = days[index]
+                    let metric = showCosts ? UsageFormat.dollars(day.total.reportedCost ?? 0)
+                                           : "\(day.total.tokens.formatted()) tokens"
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(index == days.count - 1 ? Color.accentColor : Color.secondary.opacity(0.42))
+                        .frame(height: max(1, 26 * values[index] / peak))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .contentShape(Rectangle())
+                        .help("\(day.date.formatted(dateFormat)) · \(metric)")
+                }
+            }
+            .frame(height: 26)
+            .accessibilityHidden(true)
+        }
     }
 
     private func models(_ report: UsageReport) -> some View {

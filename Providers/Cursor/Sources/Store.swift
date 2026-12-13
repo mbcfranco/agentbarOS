@@ -26,6 +26,9 @@ final class Settings: ObservableObject {
     @Published var usagePeriod: UsagePeriod {
         didSet { ud.set(usagePeriod.rawValue, forKey: "usagePeriod") }
     }
+    @Published var usageModelScope: UsageModelScope {
+        didSet { ud.set(usageModelScope.rawValue, forKey: "usageModelScope") }
+    }
     @Published var usageBarMode: UsageBarMode {
         didSet { ud.set(usageBarMode.rawValue, forKey: "usageBarMode") }
     }
@@ -35,6 +38,7 @@ final class Settings: ObservableObject {
         let lh = ud.double(forKey: "listHeight")
         self.listHeight = (lh >= Self.minListHeight && lh <= Self.maxListHeight) ? lh : 170
         self.usagePeriod = UsagePeriod(rawValue: ud.integer(forKey: "usagePeriod")) ?? .week
+        self.usageModelScope = UsageModelScope(rawValue: ud.string(forKey: "usageModelScope") ?? "") ?? .featured
         self.usageBarMode = UsageBarMode(rawValue: ud.string(forKey: "usageBarMode") ?? "") ?? .quota
     }
 }
@@ -99,6 +103,7 @@ public final class Store: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.pulse.sync(with: self.headline)
+                self.updateTodayUsage()
                 self.objectWillChange.send()
             }
         }
@@ -228,7 +233,7 @@ public final class Store: ObservableObject {
     }
 
     private func updateTodayUsage() {
-        let total = usage?.today() ?? UsageTotal()
+        let total = usage?.today(scope: Settings.shared.usageModelScope) ?? UsageTotal()
         if todayUsage != total { todayUsage = total }
     }
 }

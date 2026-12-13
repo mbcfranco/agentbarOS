@@ -1,5 +1,37 @@
 import Foundation
 
+enum GrokBuildModel: String, CaseIterable {
+    case grok47 = "Grok 4.7"
+    case composer25 = "Composer 2.5"
+
+    init?(modelID: String) {
+        let name = modelID.split(separator: "/").last ?? modelID[...]
+        var parts = name.lowercased().split { !$0.isLetter && !$0.isNumber }
+        if parts.first == "cursor" || parts.first == "xai" { parts.removeFirst() }
+        switch Array(parts.prefix(3)) {
+        case ["grok", "4", "7"]: self = .grok47
+        case ["composer", "2", "5"]: self = .composer25
+        default: return nil
+        }
+    }
+
+    static var names: String { allCases.map(\.rawValue).joined(separator: " · ") }
+}
+
+enum UsageModelScope: String, CaseIterable, Identifiable {
+    case featured, all
+
+    var id: Self { self }
+    var title: String { self == .featured ? "Grok & Composer" : "All models" }
+
+    func reportLabel(for modelID: String) -> String? {
+        switch self {
+        case .featured: return GrokBuildModel(modelID: modelID)?.rawValue
+        case .all: return modelID
+        }
+    }
+}
+
 enum UsagePeriod: Int, CaseIterable, Identifiable {
     case today = 1
     case week = 7
@@ -92,12 +124,14 @@ struct UsageImport: Codable {
         return calendar
     }
 
-    func today(now: Date = Date()) -> UsageTotal {
+    func today(scope: UsageModelScope = .all, now: Date = Date()) -> UsageTotal {
         let models = days[calendar.startOfDay(for: now)] ?? [:]
-        return models.values.reduce(into: UsageTotal()) { $0.merge($1) }
+        return models.reduce(into: UsageTotal()) { total, model in
+            if scope.reportLabel(for: model.key) != nil { total.merge(model.value) }
+        }
     }
 
-    func report(for period: UsagePeriod, now: Date = Date()) -> UsageReport {
+    func report(for period: UsagePeriod, scope: UsageModelScope = .all, now: Date = Date()) -> UsageReport {
         let calendar = calendar
         let today = calendar.startOfDay(for: now)
         var models: [String: UsageTotal] = [:]
@@ -107,7 +141,8 @@ struct UsageImport: Codable {
             let date = calendar.startOfDay(for: dayInWindow)
             var day = UsageTotal()
             for (name, value) in days[date] ?? [:] {
-                models[name, default: UsageTotal()].merge(value)
+                guard let displayName = scope.reportLabel(for: name) else { continue }
+                models[displayName, default: UsageTotal()].merge(value)
                 day.merge(value)
             }
             total.merge(day)
