@@ -1,9 +1,6 @@
 // Store.swift
 //
-// Preferences, the 2fps icon pulse, and the Store that watches
-// ~/.cursor/cursor-bar/sessions with a light timer. Cursor shows sessions
-// only: its usage limits live in Cursor's online dashboard, behind the user's
-// login, which AIStatus never reads.
+// Preferences, the 2fps icon pulse, and the store for local sessions and usage imports.
 
 import AppKit
 import Combine
@@ -26,11 +23,19 @@ final class Settings: ObservableObject {
     @Published var listHeight: Double {
         didSet { ud.set(listHeight, forKey: "listHeight") }
     }
+    @Published var usagePeriod: UsagePeriod {
+        didSet { ud.set(usagePeriod.rawValue, forKey: "usagePeriod") }
+    }
+    @Published var usageBarMode: UsageBarMode {
+        didSet { ud.set(usageBarMode.rawValue, forKey: "usageBarMode") }
+    }
 
     private init() {
         self.animateIcon = ud.object(forKey: "animateIcon") as? Bool ?? true
         let lh = ud.double(forKey: "listHeight")
         self.listHeight = (lh >= Self.minListHeight && lh <= Self.maxListHeight) ? lh : 170
+        self.usagePeriod = UsagePeriod(rawValue: ud.integer(forKey: "usagePeriod")) ?? .week
+        self.usageBarMode = UsageBarMode(rawValue: ud.string(forKey: "usageBarMode") ?? "") ?? .icon
     }
 }
 
@@ -65,11 +70,16 @@ final class Pulse: ObservableObject {
 public final class Store: ObservableObject {
     /// Published only when something changed, so an idle Cursor costs no redraws.
     @Published private(set) var sessions: [Session] = []
+    @Published private(set) var usage: UsageImport?
+    @Published private(set) var isImportingUsage = false
+    @Published private(set) var usageError: String?
+    @Published private var todayUsage = UsageTotal()
 
     let pulse = Pulse()
 
     private let ioQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.io", qos: .utility)
     private let sessionsDir: URL
+    private let usageFile: URL
     private var tickTimer: Timer?
     private var lastPrune: Date = .distantPast
     private var settingsCancellable: AnyCancellable?
@@ -78,13 +88,21 @@ public final class Store: ObservableObject {
         self.init(sessionsDir: K.sessionsDir, startTimer: true)
     }
 
-    init(sessionsDir: URL, startTimer: Bool) {
+    init(sessionsDir: URL, startTimer: Bool, usageFile: URL = K.usageFile) {
         self.sessionsDir = sessionsDir
+        self.usageFile = usageFile
         settingsCancellable = Settings.shared.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.pulse.sync(with: self.headline)
                 self.objectWillChange.send()
+            }
+        }
+        ioQueue.async { [weak self] in
+            let imported = UsageFile.read(from: usageFile)
+            DispatchQueue.main.async {
+                self?.usage = imported
+                self?.updateTodayUsage()
             }
         }
         refresh()
@@ -116,8 +134,7 @@ public final class Store: ObservableObject {
     var waitingCount: Int { sessions.filter { $0.state == .waiting }.count }
     var workingCount: Int { sessions.filter { $0.state == .working }.count }
 
-    /// Orange while a session needs the user, green right after a finished
-    /// turn, the menu bar's own ink otherwise (no usage colors: Cursor has none here).
+    /// Orange while a session needs the user, green after a finished turn.
     static func resolveBarTint(sessionState: SessionState) -> NSColor {
         switch sessionState {
         case .waiting: return .systemOrange
@@ -127,12 +144,34 @@ public final class Store: ObservableObject {
     }
 
     var menuBarTint: NSColor { Self.resolveBarTint(sessionState: headline) }
+    var menuBarText: String { Settings.shared.usageBarMode.text(for: todayUsage) }
 
     // MARK: Actions
 
     func panelDidOpen() { refresh() }
 
     func refreshNow() { refresh() }
+
+    func importUsage(from csv: URL) {
+        guard !isImportingUsage else { return }
+        isImportingUsage = true
+        usageError = nil
+        let destination = usageFile
+        ioQueue.async { [weak self] in
+            let result = Result { try UsageFile.replace(with: csv, at: destination) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let imported):
+                    self.usage = imported
+                    self.updateTodayUsage()
+                case .failure(let error):
+                    self.usageError = error.localizedDescription
+                }
+                self.isImportingUsage = false
+            }
+        }
+    }
 
     // MARK: Disk
 
@@ -146,8 +185,14 @@ public final class Store: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if read != self.sessions { self.sessions = read }
+                self.updateTodayUsage()
                 self.pulse.sync(with: self.headline)
             }
         }
+    }
+
+    private func updateTodayUsage() {
+        let total = usage?.today() ?? UsageTotal()
+        if todayUsage != total { todayUsage = total }
     }
 }

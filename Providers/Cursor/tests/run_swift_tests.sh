@@ -39,6 +39,8 @@ swiftc "${SWIFTC_ARGS[@]}" \
   Sources/Constants.swift \
   Sources/Models.swift \
   Sources/Store.swift \
+  Sources/Usage.swift \
+  Sources/UsageView.swift \
   Sources/MenuIcon.swift \
   Sources/Reveal.swift \
   Sources/PanelView.swift \

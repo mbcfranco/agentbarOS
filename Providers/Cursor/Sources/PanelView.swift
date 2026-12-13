@@ -1,9 +1,6 @@
 // PanelView.swift
 //
-// The Cursor tab of AIStatus: header, the agent's sessions (state, project,
-// relative time), a note on why there are no usage limits, and the same
-// footer as the other providers (menu bar options, Quit). No @main here: the
-// module only runs inside AIStatus.
+// The Cursor tab of AIStatus shows imported usage alongside live agent sessions.
 
 import AppKit
 import SwiftUI
@@ -14,7 +11,6 @@ enum L10n {
     static let sessionsTitle = "Agent sessions"
     static let noSessions = "No recent Cursor agent sessions."
     static let noSessionsHint = "They show up here after your next prompt in Cursor's agent."
-    static let usageNote = "Usage limits aren't available for Cursor: they live in Cursor's online dashboard."
     static let menuBar = "Menu bar"
     static let animateIcon = "Animate icon"
     static let quit = "Quit"
@@ -230,15 +226,8 @@ public struct PanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            UsageCard(store: store)
             SessionsCard(store: store)
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "info.circle")
-                Text(L10n.usageNote)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 2)
             footer
         }
         .padding(12)
@@ -291,6 +280,12 @@ public struct PanelView: View {
 
     private var menuBarConfigMenu: some View {
         Menu {
+            Picker("Display", selection: $settings.usageBarMode) {
+                ForEach(UsageBarMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            Divider()
             Button {
                 settings.animateIcon.toggle()
                 store.pulse.sync(with: store.headline)

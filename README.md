@@ -25,9 +25,7 @@ the tools run as hooks.
 | Claude Code | ✓ | ✓ | ✓ |
 | Gemini (Antigravity) | ✓ | ✓ | ✓ (tokens when a model has no public price) |
 | Codex | ✓ | ✓ | ✓ (tokens when a model has no public price) |
-| Cursor | ✓ | – | – |
-
-For Cursor, AIStatus shows local session activity only.
+| Cursor | ✓ | Dashboard | CSV import (tokens and reported cost) |
 
 ### Where the data comes from
 
@@ -39,7 +37,19 @@ reports through its own CLI:
 | Claude Code | Hooks and statusLine for sessions. Limits from `claude -p /usage`, the Claude Code usage cache, the Claude desktop app's local usage history, and statusLine snapshots. Cost from local project transcripts. |
 | Gemini (Antigravity) | Hooks and statusLine for sessions. Limits from `agy usage --json`, statusLine snapshots, and the Antigravity IDE and desktop app's local SQLite state. Cost from local Antigravity transcripts. |
 | Codex | Hooks and local SQLite thread metadata for sessions. Limits from `codex app-server` (local JSON-RPC over stdio) and rollout logs. Cost from local rollout logs. |
-| Cursor | Cursor hooks for session state |
+| Cursor | Hooks for live sessions. A Cursor Usage CSV you select for historical tokens and reported cost. |
+
+### Cursor usage
+
+Export a CSV from Cursor’s Usage dashboard, then choose **Import CSV…** in the
+Cursor tab of AIStatus. The panel shows tokens and reported costs by model for
+today, the last seven days, or the last 30 days. When the export supplies no cost,
+the panel shows tokens. The **Menu bar** menu can show today’s imported tokens
+or reported cost alongside the Cursor icon. [Cursor Usage dashboard](https://cursor.com/dashboard/usage)
+
+Use **Replace CSV…** to refresh the report with a new export. Each import replaces
+the previous snapshot, so overlapping exports never double count. AIStatus keeps
+daily model totals locally. Use **Open dashboard** for current plan limits.
 
 ## Privacy
 
@@ -120,7 +130,7 @@ a tool's integration, then review and confirm the changes.
 
 This removes `AIStatus.app` and its login LaunchAgent. By default, it also
 removes the hooks, statusLine entries and copied scripts that AIStatus installed.
-Your own configuration, configuration backups and recorded session data are kept.
+Your own configuration, configuration backups, recorded session data and imported usage totals are kept.
 Restart any open tool sessions to unload the hooks. Use `--uninstall --keep-hooks`
 to keep the tool integrations in place.
 
