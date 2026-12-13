@@ -174,8 +174,6 @@ private func testTintAndIcon() {
     check(Store.resolveBarTint(sessionState: .done) == .systemGreen, "done green")
     check(Store.resolveBarTint(sessionState: .working) == .labelColor, "working ink")
     check(Store.resolveBarTint(sessionState: .idle) == .labelColor, "idle ink")
-    check(NSImage(systemSymbolName: MenuIcon.symbolName, accessibilityDescription: nil) != nil,
-          "SF Symbol exists")
     for state in [SessionState.waiting, .working, .done, .idle] {
         let img = MenuIcon.image(state: state, tint: .labelColor, phase: 1)
         check(img.size.height == 18 && img.size.width > 0, "icon size for \(state)")
@@ -184,6 +182,34 @@ private func testTintAndIcon() {
     check(relativeAge(now.addingTimeInterval(-300), now: now) == "5m ago", "age minutes")
     check(relativeAge(now.addingTimeInterval(-7200), now: now) == "2h ago", "age hours")
     check(relativeAge(now.addingTimeInterval(-172_800), now: now) == "2d ago", "age days")
+}
+
+private func testCursorGlyph() {
+    let image = MenuIcon.image(state: .idle, tint: .white, phase: 0)
+    let scale = 4
+    guard let canvas = CGContext(data: nil, width: Int(image.size.width) * scale,
+                                 height: Int(image.size.height) * scale, bitsPerComponent: 8,
+                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        return check(false, "can allocate icon preview")
+    }
+
+    canvas.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
+    image.draw(in: CGRect(origin: .zero, size: image.size))
+    NSGraphicsContext.restoreGraphicsState()
+    guard let raster = canvas.makeImage() else { return check(false, "can render Cursor glyph") }
+
+    let bitmap = NSBitmapImageRep(cgImage: raster)
+    func alpha(_ x: Double, _ y: Double) -> CGFloat {
+        bitmap.colorAt(x: Int(x * Double(scale)), y: Int(y * Double(scale)))?.alphaComponent ?? -1
+    }
+    check(alpha(7, 4) > 0.9, "cube has a filled roof")
+    check(alpha(3, 10) > 0.9, "cube has a filled left face")
+    check(alpha(9, 7) < 0.1, "cube has an open center")
+    check(alpha(11.7, 13.7) > 0.9, "badge dot is filled")
+    check(alpha(12, 10.4) < 0.1, "badge has a clear gap against the right face")
 }
 
 // MARK: - Python -> Swift contract
@@ -270,6 +296,31 @@ private func testUsageReplacement() throws {
     check(restored?.today(now: date).reportedCost == Decimal(string: "0.75"), "reported costs survive a reload")
 }
 
+private func testGrokBuildModelScope() throws {
+    let csv = """
+    Date,Model,Total Tokens,Cost
+    2026-03-17T10:00:00Z,grok-4.7,100,$0.02
+    2026-03-17T11:00:00Z,xai/grok-4-7-fast,200,$0.04
+    2026-03-17T12:00:00Z,Composer 2.5 (Fast),400,$0.08
+    2026-03-17T13:00:00Z,cursor-composer-2-5,800,$0.16
+    2026-03-17T14:00:00Z,grok-4.6,1600,$0.32
+    2026-03-17T15:00:00Z,grok-4.70,3200,$0.64
+    2026-03-17T16:00:00Z,claude-sonnet,6400,$1.28
+    2026-03-16T16:00:00Z,grok-4.7,50,$0.01
+    """
+    let now = Parse.date("2026-03-17T18:00:00Z")!
+    let imported = try UsageFile.parse(Data(csv.utf8), now: now, timeZone: TimeZone(secondsFromGMT: 0)!)
+    let focused = imported.report(for: .week, scope: .featured, now: now)
+    let all = imported.report(for: .week, scope: .all, now: now)
+
+    check(focused.models.map(\.name) == ["Composer 2.5", "Grok 4.7"], "focused scope groups model variants")
+    check(focused.total.tokens == 1550, "focused total excludes older Grok and third-party models")
+    check(focused.total.reportedCost == Decimal(string: "0.31"), "reported cost respects the scope")
+    check(focused.daily.last?.total.tokens == 1500, "daily chart respects the scope")
+    check(all.models.count == 7 && all.total.tokens == 12750, "all models preserves raw model variants")
+    check(imported.today(scope: .featured, now: now).tokens == 1500, "today's focused badge agrees with the chart")
+}
+
 private func testGrokQuota() {
     let response: [String: Any] = [
         "status": "ok",
@@ -335,8 +386,10 @@ struct SwiftTestRunner {
             runTest("expiry_rules") { testExpiry() }
             runTest("read_sort_and_prune") { try testReadSortAndPrune() }
             runTest("tint_and_icon") { testTintAndIcon() }
+            runTest("cursor_glyph") { testCursorGlyph() }
             runTest("cursor_usage_report") { try testUsageReport() }
             runTest("cursor_usage_replacement") { try testUsageReplacement() }
+            runTest("grok_build_model_scope") { try testGrokBuildModelScope() }
             runTest("grok_quota") { testGrokQuota() }
             runTest("grok_cli") { try testGrokCLI() }
         }

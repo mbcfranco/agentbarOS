@@ -122,7 +122,10 @@ struct SessionRow: View {
                         .truncationMode(.middle)
                     HStack(spacing: 5) {
                         Text(session.label.isEmpty ? session.state.title : session.label)
-                        if !session.model.isEmpty { Text(session.model) }
+                        if !session.model.isEmpty {
+                            Text(GrokBuildModel(modelID: session.model)?.rawValue ?? session.model)
+                                .help(session.model)
+                        }
                         Text(relativeAge(session.updatedAt, now: now))
                     }
                     .font(.caption2)
@@ -240,6 +243,7 @@ public struct PanelView: View {
         HStack(spacing: 6) {
             Image(nsImage: MenuIcon.image(state: .idle, tint: .labelColor, phase: 0))
                 .renderingMode(.original)
+                .accessibilityHidden(true)
             Text(L10n.appTitle)
                 .font(.headline)
                 .foregroundStyle(.primary)
@@ -255,6 +259,9 @@ public struct PanelView: View {
             }
             .buttonStyle(HoverButtonStyle())
             .help(L10n.refresh)
+            if store.grokQuota.reading != nil {
+                Text("Grok Build CLI").font(.caption2).foregroundStyle(.secondary)
+            }
         }
     }
 

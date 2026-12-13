@@ -43,13 +43,15 @@ reports through its own CLI:
 
 With the Grok Build terminal CLI installed and signed in, AIStatus polls
 `grok usage --json` to show the account’s quota period, percentage used, and
-reset date. The CLI handles sign-in. Select **Grok Build plan quota** in the
+reset date for the shared plan pool used by Grok 4.7 and Composer 2.5.
+The CLI handles sign-in. Select **Grok Build plan quota** in the
 **Menu bar** menu to show the percentage in the menu bar.
 
 Export a CSV from Cursor’s Usage dashboard, then choose **Import CSV…** in the
-Cursor tab of AIStatus. The panel shows tokens and reported costs by model for
-today, the last seven days, or the last 30 days. When the export supplies no cost,
-the panel shows tokens. The **Menu bar** menu can show today’s imported tokens
+Cursor tab of AIStatus. The history shows Grok 4.7 and Composer 2.5 by default.
+Select **All models** to include the rest of the export. The panel shows tokens
+and reported costs by model for today, the last seven days, or the last 30 days.
+When the export supplies no cost, the panel shows tokens. The **Menu bar** menu can show today’s imported tokens
 or reported cost alongside the Cursor icon. [Cursor Usage dashboard](https://cursor.com/dashboard/usage)
 
 Use **Replace CSV…** to refresh the report with a new export. Each import replaces

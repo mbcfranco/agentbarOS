@@ -1,15 +1,42 @@
 // MenuIcon.swift
 //
-// The Cursor provider's menu bar image. It deliberately does NOT reproduce
-// Cursor's logo: it draws the neutral SF Symbol "cursorarrow.rays", tinted and
-// animated by session state like the other providers (working floats at 2fps,
-// waiting blinks at 2fps, idle/done static), as an 18pt-high NSImage.
+// The Cursor cube and dot, drawn as a monochrome vector for the menu bar and panel.
 
 import AppKit
 import Foundation
 
 enum MenuIcon {
-    static let symbolName = "cursorarrow.rays"
+    private static let glyphSize: CGFloat = 32
+    private static let badge = CGRect(x: 19, y: 20, width: 12, height: 12)
+
+    // Faces of the cube use the same ink. The open face and the gap around the
+    // badge are transparent so the icon works against any menu bar background.
+    private static let cube: CGPath = {
+        let path = CGMutablePath()
+
+        path.move(to: CGPoint(x: 1, y: 8))
+        path.addLine(to: CGPoint(x: 13.9, y: 0.6))
+        path.addQuadCurve(to: CGPoint(x: 16.1, y: 0.6), control: CGPoint(x: 15, y: -0.5))
+        path.addLine(to: CGPoint(x: 29, y: 8))
+        path.closeSubpath()
+
+        path.move(to: CGPoint(x: 1, y: 8))
+        path.addLine(to: CGPoint(x: 15, y: 16))
+        path.addLine(to: CGPoint(x: 15, y: 32))
+        path.addQuadCurve(to: CGPoint(x: 13.9, y: 31.7), control: CGPoint(x: 14.5, y: 32))
+        path.addLine(to: CGPoint(x: 2.1, y: 24.7))
+        path.addQuadCurve(to: CGPoint(x: 1, y: 23), control: CGPoint(x: 1, y: 24.1))
+        path.closeSubpath()
+
+        path.move(to: CGPoint(x: 29, y: 8))
+        path.addLine(to: CGPoint(x: 29, y: 23))
+        path.addQuadCurve(to: CGPoint(x: 27.9, y: 24.7), control: CGPoint(x: 29, y: 24.1))
+        path.addLine(to: CGPoint(x: 16.1, y: 31.7))
+        path.addQuadCurve(to: CGPoint(x: 15, y: 32), control: CGPoint(x: 15.5, y: 32))
+        path.closeSubpath()
+
+        return path
+    }()
 
     static func image(
         state: SessionState,
@@ -19,7 +46,7 @@ enum MenuIcon {
         minWidth: CGFloat = 0
     ) -> NSImage {
         let height: CGFloat = 18
-        let glyphSide: CGFloat = 15
+        let glyphSide: CGFloat = 16
         let gap: CGFloat = text.isEmpty ? 0 : 4
 
         let attrs: [NSAttributedString.Key: Any] = [
@@ -29,10 +56,6 @@ enum MenuIcon {
         let attrText = NSAttributedString(string: text, attributes: attrs)
         let textSize = text.isEmpty ? .zero : attrText.size()
         let width = max(ceil(glyphSide + gap + textSize.width + 2), ceil(minWidth))
-
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Cursor")?
-            .withSymbolConfiguration(config)
 
         let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -49,24 +72,23 @@ enum MenuIcon {
                 break
             }
 
-            if let symbol = symbol {
-                // Fit the glyph in a square box, centered vertically.
-                let s = symbol.size
-                let k = min(glyphSide / max(s.width, 1), glyphSide / max(s.height, 1), 1.2)
-                let w = s.width * k, h = s.height * k
-                let rect = NSRect(x: (glyphSide - w) / 2, y: (height - h) / 2 + lift, width: w, height: h)
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: (height + glyphSide) / 2 + lift - 0.25)
+            let scale = glyphSide / glyphSize
+            ctx.scaleBy(x: scale, y: -scale)
+            ctx.setAlpha(alpha)
+            tint.setFill()
 
-                // Draw the glyph as a mask and fill it with `tint`, so
-                // `labelColor` resolves against the menu bar's appearance.
-                ctx.saveGState()
-                ctx.setAlpha(alpha)
-                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-                symbol.draw(in: rect)
-                tint.setFill()
-                rect.fill(using: .sourceIn)
-                ctx.endTransparencyLayer()
-                ctx.restoreGState()
-            }
+            ctx.saveGState()
+            ctx.addRect(CGRect(x: 0, y: 0, width: glyphSize, height: glyphSize))
+            ctx.addEllipse(in: badge.insetBy(dx: -3.2, dy: -3.2))
+            ctx.clip(using: .evenOdd)
+            ctx.addPath(cube)
+            ctx.fillPath()
+            ctx.restoreGState()
+
+            ctx.fillEllipse(in: badge)
+            ctx.restoreGState()
 
             if !text.isEmpty {
                 let ty = (height - textSize.height) / 2 - 0.5
