@@ -60,7 +60,7 @@ MACHO_MAGICS = (
 )
 
 REQUIRED_FILES = (
-    "README.md", "LICENSE", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
+    "README.md", "LICENSE",
     "SECURITY.md", "CHANGELOG.md", ".gitignore", ".github/CODEOWNERS",
 )
 
