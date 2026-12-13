@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.aistatus</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/AIStatus.app/Contents/MacOS/AIStatus</string>
+  </array>
+  <!-- Launch on login. KeepAlive false: quitting from the menu stays quit. -->
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>

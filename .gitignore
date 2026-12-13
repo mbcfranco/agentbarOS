@@ -1,0 +1,11 @@
+# Built app and intermediate build products (./build.sh recreates both).
+AIStatus.app/
+build/
+
+# Finder noise.
+.DS_Store
+
+# Local agent notes (never published).
+memory.md
+AGENTS.md
+CLAUDE.md
