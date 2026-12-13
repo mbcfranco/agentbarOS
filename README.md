@@ -16,20 +16,18 @@ Each provider's panel is shown as-is in a tab, with its own preferences
 (`local.claudebar`, `local.geminibar`, `local.codexbar`), its own hooks and its
 own data. AIStatus only decides which provider owns the menu bar item.
 
-## Which provider is on the bar
+## What the bar shows
 
-1. A session **waiting for you** (approval, question): you must act.
-2. The provider you **pinned** (pin button in the panel).
-3. Among the providers **in use** (working, or activity in the last 30 min):
-   the one with the **least limit left** (highest 5h %).
-4. Nothing in use: the one with the least limit left overall.
-5. Claude.
+The single item always shows **two providers side by side** (default Claude +
+Gemini), in the fixed order Claude, Gemini, Codex. They never switch on their
+own. In the panel, the pin next to the tabs shows or hides the selected
+provider on the bar: adding a third replaces the oldest choice.
 
-In use is never ranked by how recent the activity is: each provider's hooks
-write at a different rate, so "most recent" would always be the chattiest hook.
+If the provider off the bar has a session waiting for you, a small orange dot
+appears after the two icons.
 
-The item never rotates on its own, and it does not switch while the panel is
-open (the panel is anchored to it).
+The panel opens on a waiting provider (even one off the bar), otherwise on the
+bar provider with the least limit left (highest 5h %).
 
 ## Build and install
 
