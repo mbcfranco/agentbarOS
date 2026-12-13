@@ -202,7 +202,6 @@ struct HubPanel: View {
                     tabs(ids, shown: shown)
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
-                        .padding(.bottom, 2)
                     hub.runtimes[shown]?.panel()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
@@ -216,10 +215,11 @@ struct HubPanel: View {
     }
 
     private func tabs(_ ids: [ProviderID], shown: ProviderID) -> some View {
-        HStack(spacing: 6) {
-            ProviderTabs(ids: ids, snapshots: hub.snapshots, selected: shown) { provider in
+        HStack(spacing: 4) {
+            ProviderTabs(ids: ids, snapshots: hub.snapshots, selected: shown, pinned: hub.slots) { provider in
                 current = provider
             }
+            Spacer(minLength: 4)
             BarToggle(onBar: hub.isOnBar(shown), title: shown.displayName,
                       replaces: hub.isOnBar(shown) ? nil
                           : (hub.slots.count >= BarSlots.capacity ? hub.slots.first?.displayName : nil),
@@ -249,30 +249,26 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-/// The provider tabs: a native segmented control, like the switchers in
-/// System Settings. A provider with a session waiting for you gets a dot.
 struct ProviderTabs: View {
     let ids: [ProviderID]
     let snapshots: [ProviderID: Snapshot]
     let selected: ProviderID
+    let pinned: [ProviderID]
     let select: (ProviderID) -> Void
 
     var body: some View {
-        Picker("", selection: Binding(get: { selected }, set: { select($0) })) {
+        HStack(spacing: 4) {
             ForEach(ids) { provider in
-                let waiting = snapshots[provider]?.waiting == true
-                Text(waiting ? "\(provider.displayName) •" : provider.displayName)
-                    .help(waiting ? "\(provider.displayName): waiting for you" : provider.displayName)
-                    .tag(provider)
+                TabButton(provider: provider, snapshot: snapshots[provider] ?? Snapshot(),
+                          selected: provider == selected, onBar: pinned.contains(provider)) {
+                    select(provider)
+                }
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.regular)
-        .frame(maxWidth: .infinity)
     }
 }
 
+/// Nothing enabled yet: one way forward.
 struct EmptyPanel: View {
     var body: some View {
         VStack(spacing: 10) {
@@ -332,6 +328,57 @@ struct SettingsButton: View {
         PanelIconButton(systemImage: "gearshape", help: "AIStatus Settings") {
             AppWindows.shared.showSettings()
         }
+    }
+}
+
+struct TabButton: View {
+    let provider: ProviderID
+    let snapshot: Snapshot
+    let selected: Bool
+    let onBar: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var name: some View {
+        Text(provider.displayName)
+            .font(.caption.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder private var waitingDot: some View {
+        if snapshot.waiting {
+            Circle().fill(Color.orange).frame(width: 6, height: 6)
+                .accessibilityLabel("Waiting for you")
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 4) {
+            waitingDot
+            name
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            label
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(selected ? 0.10 : (hovering ? 0.06 : 0)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(selected ? 0.14 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help(onBar ? "\(provider.displayName): on the menu bar" : "\(provider.displayName): not on the menu bar")
     }
 }
 
