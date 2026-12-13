@@ -9,3 +9,7 @@ build/
 memory.md
 AGENTS.md
 CLAUDE.md
+
+# Python caches from the provider scripts and tests.
+__pycache__/
+*.pyc
