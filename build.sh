@@ -45,6 +45,7 @@ echo "Compiling provider modules (${ARCH}, macOS ${MIN_MACOS}+)..."
 build_module ClaudeCore Providers/Claude/Sources/*.swift
 build_module GeminiCore Providers/Gemini/Sources/*.swift
 build_module CodexCore Providers/Codex/Sources/*.swift
+build_module CursorCore Providers/Cursor/Sources/*.swift
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -84,7 +85,7 @@ echo "Compiling AIStatus..."
 swiftc -O -parse-as-library \
   "${SDK_FLAGS[@]}" -target "$TARGET" \
   -I "$BUILD/mod" -L "$BUILD/mod" \
-  -lClaudeCore -lGeminiCore -lCodexCore \
+  -lClaudeCore -lGeminiCore -lCodexCore -lCursorCore \
   -framework SwiftUI -framework AppKit -framework CryptoKit -lsqlite3 \
   -o "$BIN_DIR/AIStatus" \
   App/*.swift
