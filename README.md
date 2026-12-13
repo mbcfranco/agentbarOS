@@ -20,11 +20,13 @@ own data. AIStatus only decides which provider owns the menu bar item.
 
 1. A session **waiting for you** (approval, question): you must act.
 2. The provider you **pinned** (pin button in the panel).
-3. A provider in use (activity in the last 30 min) **close to its limit**
-   (5h >= 85%).
-4. The provider you are **using now**: working first, then most recent.
-5. Nothing in use: the one with the **least limit left** (highest 5h %).
-6. Claude.
+3. Among the providers **in use** (working, or activity in the last 30 min):
+   the one with the **least limit left** (highest 5h %).
+4. Nothing in use: the one with the least limit left overall.
+5. Claude.
+
+In use is never ranked by how recent the activity is: each provider's hooks
+write at a different rate, so "most recent" would always be the chattiest hook.
 
 The item never rotates on its own, and it does not switch while the panel is
 open (the panel is anchored to it).

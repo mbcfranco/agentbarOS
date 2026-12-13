@@ -34,30 +34,34 @@ struct Tests {
                             pinned: .gemini, now: now) == .gemini,
               "pin wins when nothing is waiting")
 
-        // 3. Critical in use beats the provider you are working in.
-        check(Priority.pick([.claude: snap(working: true, last: ago(0), pct: 20),
-                             .codex: snap(last: ago(10), pct: 88)],
+        // 3. Several in use: the least limit left wins, NOT the most recent.
+        check(Priority.pick([.claude: snap(working: true, last: ago(8), pct: 34),
+                             .gemini: snap(working: true, last: ago(0), pct: 29),
+                             .codex: snap(working: true, last: ago(2), pct: 62)],
                             pinned: nil, now: now) == .codex,
-              "in-use provider at >=85% wins over the working one")
-        // ...but not if it is idle for long, or its reading is stale.
+              "three working: highest 5h % wins, not the chattiest hook")
+        check(Priority.pick([.claude: snap(working: true, last: ago(8), pct: 34),
+                             .gemini: snap(working: true, last: ago(0), pct: 29)],
+                            pinned: nil, now: now) == .claude,
+              "two working: Claude 34% beats Gemini 29% updated just now")
+        // Idle providers do not compete with the ones in use.
         check(Priority.pick([.claude: snap(working: true, last: ago(0), pct: 20),
                              .codex: snap(last: ago(120), pct: 99)],
                             pinned: nil, now: now) == .claude,
-              "critical but not in use (2h idle) does not steal the item")
-        check(Priority.pick([.claude: snap(working: true, last: ago(0), pct: 20),
-                             .codex: snap(last: ago(5), pct: 99, stale: true)],
+              "idle provider at 99% does not steal the item from the one in use")
+        check(Priority.pick([.claude: snap(last: ago(20), pct: 10),
+                             .gemini: snap(pct: 80)],
                             pinned: nil, now: now) == .claude,
-              "critical but stale reading does not steal the item")
-
-        // 4. Working first, then most recent activity.
-        check(Priority.pick([.claude: snap(last: ago(1), pct: 50),
-                             .gemini: snap(working: true, last: ago(3), pct: 10)],
+              "recent activity (20 min) counts as in use")
+        // A stale reading loses to a fresh one; equal % keeps Claude > Gemini > Codex.
+        check(Priority.pick([.claude: snap(working: true, pct: 30),
+                             .codex: snap(working: true, pct: 99, stale: true)],
+                            pinned: nil, now: now) == .claude,
+              "in use: fresh reading beats a stale higher one")
+        check(Priority.pick([.gemini: snap(working: true, pct: 50),
+                             .codex: snap(working: true, pct: 50)],
                             pinned: nil, now: now) == .gemini,
-              "working beats merely recent")
-        check(Priority.pick([.claude: snap(last: ago(20), pct: 50),
-                             .gemini: snap(last: ago(3), pct: 10)],
-                            pinned: nil, now: now) == .gemini,
-              "most recent activity wins among in-use")
+              "tie: fixed order, no flicker")
 
         // 5. Nothing in use: least limit left (highest used %), fresh first.
         check(Priority.pick([.claude: snap(last: ago(300), pct: 30),
