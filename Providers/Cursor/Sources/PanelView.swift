@@ -8,7 +8,7 @@ import SwiftUI
 enum L10n {
     static let appTitle = "Cursor"
     static let refresh = "Refresh"
-    static let sessionsTitle = "Agent sessions"
+    static let sessionsTitle = "Sessions"
     static let noSessions = "No recent Cursor agent sessions."
     static let noSessionsHint = "They show up here after your next prompt in Cursor's agent."
     static let menuBar = "Menu bar"
@@ -259,8 +259,12 @@ public struct PanelView: View {
             }
             .buttonStyle(HoverButtonStyle())
             .help(L10n.refresh)
-            if store.grokQuota.reading != nil {
-                Text("Grok Build CLI").font(.caption2).foregroundStyle(.secondary)
+            if let quota = store.grokQuota.reading {
+                TimelineView(.periodic(from: quota.measuredAt, by: 30)) { context in
+                    Text("grok CLI · \(relativeAge(quota.measuredAt, now: context.date))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -269,6 +273,8 @@ public struct PanelView: View {
         VStack(spacing: 6) {
             Divider()
             HStack(spacing: 10) {
+                accountMenu
+                Divider().frame(height: 12)
                 menuBarConfigMenu
                 Spacer(minLength: 6)
                 Button { NSApplication.shared.terminate(nil) } label: {
@@ -284,6 +290,40 @@ public struct PanelView: View {
             .font(.system(size: 11))
             .lineLimit(1)
         }
+    }
+
+    private var accountMenu: some View {
+        let quota = store.grokQuota.reading
+        let name = quota?.accountName ?? "Cursor"
+        return Menu {
+            Picker("Models", selection: $settings.usageModelScope) {
+                ForEach(UsageModelScope.allCases) { scope in
+                    Text(scope.title).tag(scope)
+                }
+            }
+            Divider()
+            Button(store.usage == nil ? "Import CSV…" : "Replace CSV…") {
+                selectCursorUsageFile(for: store)
+            }
+            .disabled(store.isImportingUsage)
+            Link("Open Cursor usage", destination: K.usageDashboard)
+            Link("Open Grok Build limits", destination: K.grokUsageDashboard)
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(quota == nil ? Color.secondary.opacity(0.45) : Color.green)
+                    .frame(width: 6, height: 6)
+                Text(name).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: 84)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)).allowsHitTesting(false))
+        .help("Account, model filter and usage import")
     }
 
     private var menuBarConfigMenu: some View {

@@ -74,7 +74,8 @@ enum ProviderFactory {
                 id: id, store: s,
                 snapshot: { let h = s.hubSnapshot
                     return Snapshot(waiting: h.waiting, working: h.working, lastActivity: h.lastActivity,
-                                    fiveHourPct: h.fiveHourPct, stale: h.stale) },
+                                    fiveHourPct: nil, stale: h.planQuotaPct == nil,
+                                    planQuotaPct: h.planQuotaPct, planQuotaTitle: h.planQuotaTitle) },
                 barImage: { s.hubBarImage() },
                 panel: { AnyView(CursorCore.PanelView(store: s)) },
                 changes: s.hubChanges)

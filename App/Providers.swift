@@ -49,6 +49,10 @@ struct Snapshot: Equatable {
     var lastActivity: Date?
     var fiveHourPct: Double?
     var stale = true
+    var planQuotaPct: Double?
+    var planQuotaTitle: String?
+
+    var tabQuotaPct: Double? { planQuotaPct ?? fiveHourPct }
 }
 
 // MARK: - Enabled providers

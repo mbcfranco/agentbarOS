@@ -73,6 +73,11 @@ struct Tests {
                              .gemini: snap(pct: 90, stale: true)],
                             pinned: nil, now: now) == .claude,
               "idle: fresh reading preferred over a stale higher one")
+        let cursor = Snapshot(stale: false, planQuotaPct: 100, planQuotaTitle: "Weekly quota")
+        check(cursor.tabQuotaPct == 100, "Cursor tab can display its plan quota")
+        check(snap(pct: 40).tabQuotaPct == 40, "five-hour readings are still displayed on other tabs")
+        check(Priority.pick([.cursor: cursor, .codex: snap(pct: 40)], pinned: nil, now: now) == .codex,
+              "Cursor's plan quota does not participate in five-hour ranking")
 
         // 6. No data at all: Claude.
         check(Priority.pick([.claude: snap(), .gemini: snap(), .codex: snap()],
