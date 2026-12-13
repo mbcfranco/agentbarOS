@@ -1,185 +1,206 @@
 # AIStatus
 
-A macOS menu bar app that shows the status of the AI coding tools you use:
-**Claude Code**, **Gemini (Antigravity)**, **Codex** and **Cursor**, in any
-combination, including just one.
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://github.com/mbcfranco/ai-status)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](#requirements--dependencies)
+[![Swift + Python stdlib](https://img.shields.io/badge/stack-SwiftUI%20%2B%20AppKit%20%2B%20SQLite3-blue)](#architecture)
 
-At a glance you see which sessions are working or waiting for you, how much of
-your usage limits is left, and the estimated cost of your sessions. Everything is read
-from your own Mac: AIStatus makes no network calls of its own and never
-touches your tokens.
+> **Personal public repository** — source code is publicly readable for portfolio reference and personal local builds. This project is maintained solely by the author and does not accept external pull requests or issues. See [Maintenance & Usage Policy](#maintenance--usage-policy).
 
-AIStatus is installed from source. It is a small Swift/SwiftUI app compiled
-with the Command Line Tools, plus a few Python standard-library scripts that
-the tools run as hooks.
+A native macOS menu bar app that unifies live session status, usage limits, and local token/cost analytics across **Claude Code**, **Gemini (Antigravity)**, **Codex**, and **Cursor** — in any combination, from a single tool to all four.
 
-## Screenshots
+Everything runs locally on your Mac with **zero third-party dependencies**, **zero direct network requests**, **zero Keychain prompts**, and **zero prebuilt binaries**. You compile it directly from source in ~15 seconds with Apple's Command Line Tools.
 
-<!-- TODO: add light and dark screenshots of the menu bar item and the panel
-     (docs/assets/), with no personal data (e-mails, project paths) visible. -->
+---
 
-## Supported tools
+## What Was Built
 
-| Tool | Sessions | Usage limits | Cost |
-| --- | :---: | :---: | :---: |
-| Claude Code | ✓ | ✓ | ✓ |
-| Gemini (Antigravity) | ✓ | ✓ | ✓ (tokens when a model has no public price) |
-| Codex | ✓ | ✓ | ✓ (tokens when a model has no public price) |
-| Cursor | ✓ | ✓ (through the Grok Build CLI) | ✓ (tokens from local Cursor state) |
+- **Unified 4-in-1 menu bar hub**: embeds [ClaudeStatus](https://github.com/mbcfranco/claude-status), [GeminiStatus](https://github.com/mbcfranco/gemini-status), [CodexStatus](https://github.com/mbcfranco/codex-status), and a native Cursor provider as isolated static Swift modules (`ClaudeCore`, `GeminiCore`, `CodexCore`, `CursorCore`).
+- **Lazy provider runtimes**: disabled tools allocate zero stores, zero timers, zero CLI polls, and zero disk scans.
+- **Consistent fixed-size popover UI**: switching between Claude, Gemini, Codex, and Cursor keeps identical window dimensions, position, header alignment, card formatting, interactive daily sparklines with hover details, and footer controls.
+- **Multi-account awareness**: tracks multiple accounts on Claude, Gemini, and Codex with inline aliases, hide/show controls, and per-account breakdowns.
+- **Built-in onboarding & safe setup runner**: detects installed tools, previews exact config edits before writing, creates timestamped backups, preserves user-owned hooks and `statusLine` entries, and cleanly uninstalls only what AIStatus added.
+- **Pure-vector macOS app icon**: `scripts/make-icon.swift` draws the monochrome 2×2 provider grid (`Claude`, `Codex`, `Antigravity`, `Cursor`) on an all-black macOS squircle via Core Graphics and compiles `AppIcon.icns` at build time.
+- **Automated test & security suite**: pure Swift unit tests, cross-language Python ↔ Swift contract tests, Python AST security allowlists, repository hygiene checks, ShellCheck, CodeQL, and Mach-O binary audits.
 
-### Where the data comes from
+---
 
-Each provider reads only what the tool itself already keeps on your Mac or
-reports through its own CLI:
+## Supported Tools & Data Sources
 
-| Tool | Data sources |
-| --- | --- |
-| Claude Code | Hooks and statusLine for sessions. Limits from `claude -p /usage`, the Claude Code usage cache, the Claude desktop app's local usage history, and statusLine snapshots. Cost from local project transcripts. |
-| Gemini (Antigravity) | Hooks and statusLine for sessions. Limits from `agy usage --json`, statusLine snapshots, and the Antigravity IDE and desktop app's local SQLite state. Cost from local Antigravity transcripts. |
-| Codex | Hooks and local SQLite thread metadata for sessions. Limits from `codex app-server` (local JSON-RPC over stdio) and rollout logs. Cost from local rollout logs. |
-| Cursor | Hooks and local Cursor SQLite metadata for sessions. The signed-in Grok Build CLI for plan quota. Local Cursor SQLite (`state.vscdb` and `ai-code-tracking.db`, read-only) for token usage by model and project. |
+| Tool | Live Sessions | Usage Limits | Tokens & Cost | Local Data Sources |
+| --- | :---: | :---: | :---: | --- |
+| **Claude Code** | ✓ | ✓ (`5h` + `7d`) | ✓ (cost + tokens) | Hooks & `statusLine`, `claude -p /usage`, `~/.claude.json` usage cache, Claude Desktop local `plan-usage-history.json`, and local `~/.claude/projects/**/*.jsonl` transcripts. |
+| **Gemini (Antigravity)** | ✓ | ✓ (`5h` + `7d`, Gemini + 3P) | ✓ (cost + tokens) | Hooks & `statusLine`, `agy usage --json`, read-only Antigravity `state.vscdb`, and local `~/.gemini/*/brain/**/transcript.jsonl` transcripts. |
+| **Codex** | ✓ | ✓ (`5h` + `7d` + extras) | ✓ (cost + tokens) | Hooks, local read-only `~/.codex/state_5.sqlite`, `codex app-server --listen stdio://` JSON-RPC, and `~/.codex/sessions/**/*.jsonl` rollouts. |
+| **Cursor** | ✓ | ✓ (plan quota) | ✓ (tokens by model & project) | Hooks, signed-in Grok Build CLI (`grok usage --json`, `grok whoami --format json`), and read-only Cursor SQLite (`state.vscdb` + `ai-code-tracking.db`) for automatic token tracking (focusing on Grok 4.7 and Composer by default, or all models). |
 
-### Cursor usage
+---
 
-With the Grok Build terminal CLI installed and signed in, AIStatus polls
-`grok usage --json` to show the account’s quota period, percentage used, and
-reset date for the plan allowance.
-The CLI handles sign-in. Select **Grok Build plan quota** in the
-**Menu bar** menu to show the percentage in the menu bar.
+## Architecture
 
-Token usage is read automatically from Cursor’s local SQLite state
-(`state.vscdb` and `ai-code-tracking.db`, opened read-only). By default the
-panel focuses on Grok 4.7 and Composer models; select **All models** in the
-Cursor account menu to include other models. The **Menu bar** menu can also
-show today’s tokens alongside the Cursor icon.
+Each provider lives under `Providers/<Name>/` and compiles with `-D EMBEDDED` into a static Swift module exposing a uniform `HubSnapshot`, `hubBarImage()`, `hubChanges`, and `PanelView` contract. The host app (`App/`) coordinates menu bar slots, tab priority, onboarding, and setup orchestration without coupling to any provider's internals. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full details.
 
-## Privacy
+```mermaid
+flowchart LR
+    subgraph Tools["Local AI Coding Tools (Already Installed)"]
+        CL["Claude Code CLI & App"]
+        GM["Antigravity CLI / IDE / App"]
+        CX["Codex CLI / IDE / App"]
+        CR["Cursor IDE & Grok Build CLI"]
+    end
 
-- **No network calls of its own.** AIStatus never talks to any server. When a
-  limit is needed, it asks the tool's own CLI, which is already on your Mac.
-- **No tokens, no Keychain, no auth files.** AIStatus never reads, stores or
-  refreshes a login token, never opens the Keychain, and never reads the
-  tools' credential files.
-- **Local state only.** What the hooks record stays in each tool's own folder
-  (`~/.claude/claude-bar`, `~/.gemini/gemini-bar`, `~/.codex/codex-bar`,
-  `~/.cursor/cursor-bar`).
-- **Auditable.** CI runs source checks and audits the built binary for network,
-  Keychain and credential access.
+    subgraph Adapters["Non-Blocking Python Stdlib Hooks (Exit 0)"]
+        HK["~/.*/{claude,gemini,codex,cursor}-bar/"]
+    end
 
-See [SECURITY.md](SECURITY.md) for the full security model.
+    subgraph Modules["Static Swift Modules (-D EMBEDDED)"]
+        M1["ClaudeCore"]
+        M2["GeminiCore"]
+        M3["CodexCore"]
+        M4["CursorCore"]
+    end
 
-## Requirements
+    subgraph Host["AIStatus.app (SwiftUI + AppKit)"]
+        HUB["Hub & Priority Rules"]
+        BAR["Composed Menu Bar Item"]
+        PAN["Fixed-Size Tabbed Popover"]
+        SET["Onboarding & SetupRunner"]
+    end
 
-- macOS 13 (Ventura) or later, Apple silicon or Intel.
-- Command Line Tools for Xcode (full Xcode is not needed):
+    CL --> HK
+    GM --> HK
+    CX --> HK
+    CR --> HK
 
-  ```bash
-  xcode-select --install
-  ```
+    HK --> M1 & M2 & M3 & M4
+    CL -. "claude -p /usage" .-> M1
+    GM -. "agy usage --json + RO SQLite" .-> M2
+    CX -. "codex app-server + RO SQLite" .-> M3
+    CR -. "grok usage --json + RO SQLite" .-> M4
 
-- At least one of the supported tools installed.
+    M1 & M2 & M3 & M4 --> HUB
+    HUB --> BAR
+    HUB --> PAN
+    SET -. "setup.py JSON contract" .-> HK
+```
 
-## Install
+### Repository Layout
+
+```text
+ai-status/
+├── App/                      # Menu bar host app (Hub, Priority, Onboarding, Settings, SetupRunner)
+├── Providers/
+│   ├── Claude/               # ClaudeCore Swift module + hook/statusline/setup.py + tests
+│   ├── Gemini/               # GeminiCore Swift module + hook/statusline/setup.py + tests
+│   ├── Codex/                # CodexCore Swift module + hook/setup.py + tests
+│   └── Cursor/               # CursorCore Swift module + hook/setup.py + tests
+├── scripts/
+│   └── make-icon.swift       # Core Graphics generator for the 2x2 AppIcon.icns
+├── tests/                    # App-level Swift tests, setup contract tests, repo hygiene tests
+├── docs/ARCHITECTURE.md      # Module contract, setup protocol, and privacy boundaries
+├── build.sh                  # Direct swiftc static-module build + ad-hoc codesign
+├── select-sdk.sh             # macOS SDK compatibility probe (Command Line Tools / Xcode)
+├── install.sh                # Build, install to /Applications, optional LaunchAgent, uninstall
+└── SECURITY.md               # Security guarantees & binary verification model
+```
+
+---
+
+## Requirements & Dependencies
+
+- **Operating System**: macOS 13 (Ventura) or later (Apple Silicon or Intel).
+- **Build Toolchain**: Apple Command Line Tools (`xcode-select --install`). Full Xcode is not required.
+- **Runtime Dependencies**: **None** (zero Homebrew packages, zero Swift Package Manager dependencies, zero PyPI packages).
+  - Swift links strictly against Apple system frameworks: `SwiftUI`, `AppKit`, `CryptoKit`, and system `libsqlite3`.
+  - Hook and setup scripts use Python 3's standard library only.
+- **Monitored Tools**: At least one of Claude Code, Antigravity (`agy`), Codex (`codex`), or Cursor (plus optional `grok` CLI for Cursor plan quota) installed and signed in on your Mac.
+
+---
+
+## Installation & Usage
 
 ```bash
 git clone https://github.com/mbcfranco/ai-status.git
 cd ai-status
-./install.sh              # build and install to /Applications
-./install.sh --autostart  # same, and start AIStatus when you log in
+
+./install.sh              # compile from source, install to /Applications, and launch
+./install.sh --autostart  # same, plus LaunchAgent to start on login
 ```
 
-`./install.sh` builds the app from the source you just cloned (`./build.sh`),
-copies `AIStatus.app` to `/Applications` and starts it. Nothing is downloaded
-and no prebuilt binary is involved.
+### First Run
 
-If you still run older standalone status apps, add `--migrate-legacy` to stop
-and disable their LaunchAgents while keeping their plist files.
+1. **Tools**: AIStatus detects installed tools and lets you toggle which ones to enable.
+2. **Setup**: Review every planned file edit before applying; existing user hooks and `statusLine` entries are preserved untouched, and configs are backed up (`<file>.aistatus-backup-<timestamp>`).
+3. **Menu Bar**: Pin any subset of enabled tools side by side (fixed order: Claude, Gemini, Codex, Cursor). Unpinned tools with a session waiting for you surface an orange dot next to the icons.
 
-### First run
-
-The first time AIStatus opens, it walks you through setup:
-
-1. **Tools.** AIStatus preselects the installed tools it detects. Choose which
-   tools to enable.
-2. **Setup.** Review the files and changes planned for each tool. You can set
-   up one tool at a time, choose **Set up all**, or skip setup for now. AIStatus
-   backs up existing configuration files before editing them
-   (`<file>.aistatus-backup-<timestamp>`) and preserves your own hooks and statusLine.
-3. **Menu bar.** Choose which enabled tools to pin, then click **Finish**.
-
-Open the panel's gear and go to **Settings > Tools** to enable or disable tools
-or run the setup assistant again. Use **Set up…** or **Remove hooks…** to change
-a tool's integration, then review and confirm the changes.
-
-## The menu bar
-
-- The menu bar item shows the tools you **pinned**, side by side, always in the
-  same order (Claude, Gemini, Codex, Cursor). Nothing switches on its own.
-  Use the pin next to the tabs in the panel to pin or unpin a tool.
-- If an unpinned tool has a session **waiting for you**, a small **orange dot**
-  appears next to the icons.
-- Click the item to open the panel, with one tab per tool. It opens on the
-  most recent tool waiting for you. Otherwise, it prefers pinned tools that are
-  working or were active in the last 30 minutes and ranks them by remaining
-  five-hour quota, using fresh readings first. With a single tool enabled there
-  are no tabs.
-
-## Uninstall
+### Updating & Uninstalling
 
 ```bash
-./install.sh --uninstall
+git pull
+./install.sh --autostart      # rebuild and update /Applications/AIStatus.app
+
+./install.sh --uninstall      # remove app, LaunchAgent, and AIStatus hooks/scripts
+./install.sh --uninstall --keep-hooks
 ```
 
-This removes `AIStatus.app` and its login LaunchAgent. By default, it also
-removes the hooks, statusLine entries and copied scripts that AIStatus installed.
-Your own configuration, configuration backups, recorded session data and imported usage totals are kept.
-Restart any open tool sessions to unload the hooks. Use `--uninstall --keep-hooks`
-to keep the tool integrations in place.
+### Running Tests Locally
 
-## FAQ and troubleshooting
+```bash
+./tests/run_tests.sh
+./Providers/Gemini/tests/run_swift_tests.sh
+./Providers/Codex/tests/run_swift_tests.sh
+./Providers/Cursor/tests/run_swift_tests.sh
+python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s Providers/Claude/tests -v
+python3 -m unittest discover -s Providers/Gemini/tests -v
+python3 -m unittest discover -s Providers/Codex/tests -v
+python3 -m unittest discover -s Providers/Cursor/tests -v
+```
 
-**I installed it but I can't see the icon.**
-macOS hides menu bar items that don't fit, for example behind the notch or
-when an app has many menus open. Quit some menu bar apps, switch to an app with
-fewer menus (such as Finder), or use a menu bar manager to reveal it.
+---
 
-**macOS says the app can't be opened (Gatekeeper).**
-This is not expected: an app you build locally is not quarantined. If it
-happens, make sure you built it with `./install.sh` from a fresh clone rather
-than copying an `AIStatus.app` from somewhere else, then open an issue.
+## Limitations
 
-**A tool shows no data.**
-Open **Settings > Tools** and check that the tool is set up. Most data appears
-after the tool's next session starts or its next statusLine refresh.
+- **macOS 13+ only**: built directly on AppKit (`MenuBarExtra`, `NSWorkspace`, Core Graphics) and SwiftUI for macOS; not cross-platform.
+- **Ad-hoc code signing (no Accessibility/TCC API)**: because the app is compiled and ad-hoc signed locally, it intentionally avoids macOS Accessibility permissions (which break on every local rebuild). Clicking a session focuses the matching editor window rather than switching to a specific inner tab.
+- **Local transcript boundaries**: token and cost analytics rely strictly on local files written by each tool. Web chats and desktop chats that do not write local JSONL transcripts (e.g., Claude Desktop / Antigravity App chats without transcripts) contribute to quota percentages but not local transcript token totals.
+- **Cursor quota & tokens**: Cursor's plan quota percentage relies on the signed-in Grok Build CLI (`grok usage --json`). Token totals are read from Cursor's local `state.vscdb` (`promptTokenBreakdown` / `contextTokensUsed`), so older conversations created before Cursor persisted token breakdowns report `0` tokens rather than fabricated estimates.
+- **Codex hook trust**: after setup, Codex CLI requires running `/hooks` once to trust newly added local hooks (quota and SQLite analytics still work immediately).
+- **Menu bar overflow**: on notched MacBooks with crowded menu bars, macOS may hide wider status items behind the notch unless you unpin tools or select compact display modes.
 
-**Will it touch my own hooks or statusLine?**
-No. If a tool already has a hook or statusLine that AIStatus did not add, setup
-reports it and leaves it as is.
+---
 
-## Contributing
+## Security & Privacy
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to
-build and test, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please report
-security issues privately as described in [SECURITY.md](SECURITY.md).
+- **Zero network calls**: no `URLSession`, `CFNetwork`, `Network`, `urllib`, `http`, or `socket` anywhere in the app or scripts.
+- **Zero credentials & zero Keychain**: never links `Security`, never calls `/usr/bin/security`, and never reads auth/OAuth/cookie files.
+- **Read-only SQLite**: external tool databases are always opened with `mode=ro&immutable=1`.
+- **Auditable binary**: after running `./build.sh`, you can verify directly:
 
-How the app is put together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+```bash
+BIN="AIStatus.app/Contents/MacOS/AIStatus"
+strings "$BIN" | grep -iE 'https?://' | sort -u || echo "no URLs — ok"
+nm -u "$BIN" | grep -iE 'SecItem|SecKeychain|URLSession|CFNetwork|NWConnection' || echo "clean — ok"
+```
 
-## Credits
+See [SECURITY.md](SECURITY.md) for the complete security model.
 
-The Claude Code provider (`Providers/Claude`) derives from
-[ClaudeStatus](https://github.com/rafahsilvestre/ClaudeStatus) by Rafael
-Silvestre, released under the MIT License. His copyright and permission notice
-is kept in [Providers/Claude/LICENSE](Providers/Claude/LICENSE). See also
-[NOTICE](NOTICE).
+---
 
-## License
+## Maintenance & Usage Policy
 
-[MIT](LICENSE), Copyright (c) 2026 Marcelo Franco.
+This repository is published publicly so recruiters, peers, and macOS users can inspect the engineering and build the app locally for personal use.
+
+- **Not accepting contributions**: pull requests, issues, discussions, and feature requests are not accepted.
+- **Sole maintainer**: only the repository owner updates and maintains this codebase.
+- **Standalone repos**: the individual single-tool precursors are also publicly available as [ClaudeStatus](https://github.com/mbcfranco/claude-status), [GeminiStatus](https://github.com/mbcfranco/gemini-status), and [CodexStatus](https://github.com/mbcfranco/codex-status).
+
+---
+
+## Credits & License
+
+- The Claude Code provider (`Providers/Claude`) derives from [ClaudeStatus](https://github.com/rafahsilvestre/ClaudeStatus) by [Rafael Silvestre](https://github.com/rafahsilvestre), released under the MIT License. His original copyright and permission notice are preserved in [Providers/Claude/LICENSE](Providers/Claude/LICENSE) and [NOTICE](NOTICE).
+- Released under the [MIT License](LICENSE), Copyright (c) 2026 Marcelo Franco.
 
 ## Trademarks
 
-AIStatus is an independent open-source project. It is not affiliated with,
-sponsored by or endorsed by Anthropic, Google, OpenAI or Anysphere. Claude,
-Claude Code, Gemini, Antigravity, Codex, Cursor and other product names are
-trademarks of their respective owners and are used here only to identify the
-tools AIStatus works with.
+AIStatus is an independent personal project. It is not affiliated with, sponsored by, or endorsed by Anthropic, Google, OpenAI, Anysphere, or xAI. Claude, Claude Code, Gemini, Antigravity, Codex, Cursor, Grok, and other product names are trademarks of their respective owners and are used solely to identify the tools this app monitors.
