@@ -5,7 +5,7 @@ A macOS menu bar app that shows the status of the AI coding tools you use:
 combination, including just one.
 
 At a glance you see which sessions are working or waiting for you, how much of
-your usage limits is left, and what your sessions cost. Everything is read
+your usage limits is left, and the estimated cost of your sessions. Everything is read
 from your own Mac: AIStatus makes no network calls of its own and never
 touches your tokens.
 
@@ -24,11 +24,10 @@ the tools run as hooks.
 | --- | :---: | :---: | :---: |
 | Claude Code | ✓ | ✓ | ✓ |
 | Gemini (Antigravity) | ✓ | ✓ | ✓ (tokens when a model has no public price) |
-| Codex | ✓ | ✓ | ✓ |
+| Codex | ✓ | ✓ | ✓ (tokens when a model has no public price) |
 | Cursor | ✓ | – | – |
 
-Cursor shows sessions only: its usage lives in Cursor's online dashboard and
-would need your login token, which AIStatus does not read.
+For Cursor, AIStatus shows local session activity only.
 
 ### Where the data comes from
 
@@ -37,9 +36,9 @@ reports through its own CLI:
 
 | Tool | Data sources |
 | --- | --- |
-| Claude Code | `claude -p /usage` for limits, Claude Code hooks for session state, and the statusLine payload for the current session |
-| Gemini (Antigravity) | the Antigravity statusLine payload, `agy usage --json` for limits, and Antigravity hooks for session state |
-| Codex | `codex app-server` (local JSON-RPC over stdio) for limits, the session rollout files Codex writes, and Codex hooks |
+| Claude Code | Hooks and statusLine for sessions. Limits from `claude -p /usage`, the Claude Code usage cache, the Claude desktop app's local usage history, and statusLine snapshots. Cost from local project transcripts. |
+| Gemini (Antigravity) | Hooks and statusLine for sessions. Limits from `agy usage --json`, statusLine snapshots, and the Antigravity IDE and desktop app's local SQLite state. Cost from local Antigravity transcripts. |
+| Codex | Hooks and local SQLite thread metadata for sessions. Limits from `codex app-server` (local JSON-RPC over stdio) and rollout logs. Cost from local rollout logs. |
 | Cursor | Cursor hooks for session state |
 
 ## Privacy
@@ -52,8 +51,8 @@ reports through its own CLI:
 - **Local state only.** What the hooks record stays in each tool's own folder
   (`~/.claude/claude-bar`, `~/.gemini/gemini-bar`, `~/.codex/codex-bar`,
   `~/.cursor/cursor-bar`).
-- **Auditable.** Static tests in `tests/` and `Providers/<Name>/tests/` fail the
-  build if network, Keychain or credential APIs show up in the code.
+- **Auditable.** CI runs source checks and audits the built binary for network,
+  Keychain and credential access.
 
 See [SECURITY.md](SECURITY.md) for the full security model.
 
@@ -77,24 +76,28 @@ cd ai-status
 ./install.sh --autostart  # same, and start AIStatus when you log in
 ```
 
-`./install.sh` builds the app from the source you just cloned (`./build.sh`)
-and copies `AIStatus.app` to `/Applications`. Nothing is downloaded and no
-prebuilt binary is involved.
+`./install.sh` builds the app from the source you just cloned (`./build.sh`),
+copies `AIStatus.app` to `/Applications` and starts it. Nothing is downloaded
+and no prebuilt binary is involved.
+
+If you still run older standalone status apps, add `--migrate-legacy` to stop
+and disable their LaunchAgents while keeping their plist files.
 
 ### First run
 
 The first time AIStatus opens, it walks you through setup:
 
-1. **Pick your tools.** AIStatus detects which of Claude Code, Gemini
-   (Antigravity), Codex and Cursor are on your Mac; you choose the ones to show.
-2. **Review the changes.** For each tool you see the exact files AIStatus will
-   change (hooks and statusLine entries) and what each change does, before
-   anything is written.
-3. **Set up.** AIStatus backs up each file it touches
-   (`<file>.aistatus-backup-<timestamp>`), writes the changes, and never
-   overwrites a hook or statusLine you configured yourself.
+1. **Tools.** AIStatus preselects the installed tools it detects. Choose which
+   tools to enable.
+2. **Setup.** Review the files and changes planned for each tool. You can set
+   up one tool at a time, choose **Set up all**, or skip setup for now. AIStatus
+   backs up existing configuration files before editing them
+   (`<file>.aistatus-backup-<timestamp>`) and preserves your own hooks and statusLine.
+3. **Menu bar.** Choose which enabled tools to pin, then click **Finish**.
 
-You can add or remove tools later in **Settings > Tools**.
+Open the panel's gear and go to **Settings > Tools** to enable or disable tools
+or run the setup assistant again. Use **Set up…** or **Remove hooks…** to change
+a tool's integration, then review and confirm the changes.
 
 ## The menu bar
 
@@ -103,9 +106,11 @@ You can add or remove tools later in **Settings > Tools**.
   Use the pin next to the tabs in the panel to pin or unpin a tool.
 - If an unpinned tool has a session **waiting for you**, a small **orange dot**
   appears next to the icons.
-- Click the item to open the panel, with one tab per tool. It opens on a tool
-  that is waiting for you, otherwise on the pinned tool with the least limit
-  left. With a single tool enabled there are no tabs.
+- Click the item to open the panel, with one tab per tool. It opens on the
+  most recent tool waiting for you. Otherwise, it prefers pinned tools that are
+  working or were active in the last 30 minutes and ranks them by remaining
+  five-hour quota, using fresh readings first. With a single tool enabled there
+  are no tabs.
 
 ## Uninstall
 
@@ -113,10 +118,11 @@ You can add or remove tools later in **Settings > Tools**.
 ./install.sh --uninstall
 ```
 
-This removes `AIStatus.app` and its login item. The hooks and statusLine
-entries AIStatus added are removed by each tool's setup, which only takes out
-what AIStatus wrote and leaves your own configuration alone; the backups it
-made are kept.
+This removes `AIStatus.app` and its login LaunchAgent. By default, it also
+removes the hooks, statusLine entries and copied scripts that AIStatus installed.
+Your own configuration, configuration backups and recorded session data are kept.
+Restart any open tool sessions to unload the hooks. Use `--uninstall --keep-hooks`
+to keep the tool integrations in place.
 
 ## FAQ and troubleshooting
 
