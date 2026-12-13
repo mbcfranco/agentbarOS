@@ -35,7 +35,7 @@ final class Settings: ObservableObject {
         let lh = ud.double(forKey: "listHeight")
         self.listHeight = (lh >= Self.minListHeight && lh <= Self.maxListHeight) ? lh : 170
         self.usagePeriod = UsagePeriod(rawValue: ud.integer(forKey: "usagePeriod")) ?? .week
-        self.usageBarMode = UsageBarMode(rawValue: ud.string(forKey: "usageBarMode") ?? "") ?? .icon
+        self.usageBarMode = UsageBarMode(rawValue: ud.string(forKey: "usageBarMode") ?? "") ?? .quota
     }
 }
 
@@ -73,6 +73,7 @@ public final class Store: ObservableObject {
     @Published private(set) var usage: UsageImport?
     @Published private(set) var isImportingUsage = false
     @Published private(set) var usageError: String?
+    @Published private(set) var grokQuota = GrokQuotaState.loading
     @Published private var todayUsage = UsageTotal()
 
     let pulse = Pulse()
@@ -80,8 +81,11 @@ public final class Store: ObservableObject {
     private let ioQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.io", qos: .utility)
     private let sessionsDir: URL
     private let usageFile: URL
+    private let quotaQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.quota", qos: .utility)
     private var tickTimer: Timer?
     private var lastPrune: Date = .distantPast
+    private var lastQuotaAttempt: Date = .distantPast
+    private var quotaRequestInFlight = false
     private var settingsCancellable: AnyCancellable?
 
     public convenience init() {
@@ -107,8 +111,10 @@ public final class Store: ObservableObject {
         }
         refresh()
         if startTimer {
+            refreshQuota()
             let t = Timer(timeInterval: K.fileInterval, repeats: true) { [weak self] _ in
                 self?.refresh()
+                self?.refreshQuota()
             }
             // .common keeps updates flowing while the panel is open.
             RunLoop.main.add(t, forMode: .common)
@@ -135,7 +141,9 @@ public final class Store: ObservableObject {
     var workingCount: Int { sessions.filter { $0.state == .working }.count }
 
     /// Orange while a session needs the user, green after a finished turn.
-    static func resolveBarTint(sessionState: SessionState) -> NSColor {
+    static func resolveBarTint(sessionState: SessionState, quotaPercent: Double? = nil) -> NSColor {
+        if let quotaPercent, quotaPercent >= 85 { return .systemRed }
+        if let quotaPercent, quotaPercent >= 60 { return .systemOrange }
         switch sessionState {
         case .waiting: return .systemOrange
         case .done:    return .systemGreen
@@ -143,14 +151,42 @@ public final class Store: ObservableObject {
         }
     }
 
-    var menuBarTint: NSColor { Self.resolveBarTint(sessionState: headline) }
-    var menuBarText: String { Settings.shared.usageBarMode.text(for: todayUsage) }
+    var menuBarTint: NSColor {
+        let quota = Settings.shared.usageBarMode == .quota ? grokQuota.reading : nil
+        return Self.resolveBarTint(sessionState: headline, quotaPercent: quota?.usedPercent)
+    }
+    var menuBarText: String {
+        Settings.shared.usageBarMode.text(for: todayUsage, quota: grokQuota.reading)
+    }
 
     // MARK: Actions
 
-    func panelDidOpen() { refresh() }
+    func panelDidOpen() { refreshNow() }
 
-    func refreshNow() { refresh() }
+    func refreshNow() {
+        refresh()
+        refreshQuota(early: true)
+    }
+
+    private func refreshQuota(early: Bool = false) {
+        let now = Date()
+        let resetPassed = grokQuota.reading?.resetsAt.map { $0 <= now } ?? false
+        let interval: TimeInterval = early || resetPassed ? 15 : 300
+        guard !quotaRequestInFlight, now.timeIntervalSince(lastQuotaAttempt) >= interval else { return }
+        quotaRequestInFlight = true
+        lastQuotaAttempt = now
+        if resetPassed { grokQuota = .loading }
+
+        quotaQueue.async { [weak self] in
+            guard self != nil else { return }
+            let result = GrokQuotaClient.fetch(from: GrokQuotaClient.findCLI())
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.grokQuota != result { self.grokQuota = result }
+                self.quotaRequestInFlight = false
+            }
+        }
+    }
 
     func importUsage(from csv: URL) {
         guard !isImportingUsage else { return }

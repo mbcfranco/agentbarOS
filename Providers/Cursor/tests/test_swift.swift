@@ -270,6 +270,56 @@ private func testUsageReplacement() throws {
     check(restored?.today(now: date).reportedCost == Decimal(string: "0.75"), "reported costs survive a reload")
 }
 
+private func testGrokQuota() {
+    let response: [String: Any] = [
+        "status": "ok",
+        "period": "weekly",
+        "usedPercent": 100.0,
+        "resetsAt": "2099-12-15T13:00:31Z",
+        "partialFailure": NSNull(),
+    ]
+    let quota = GrokQuota.parse(json(response), now: now)
+    check(quota?.title == "Weekly quota", "describes the CLI's actual quota period")
+    check(quota?.usedPercent == 100, "accepts the quota from Grok Build 2.x")
+    check(quota?.resetsAt == Parse.date("2099-12-15T13:00:31Z"), "reads the plan reset")
+    check(UsageBarMode.quota.text(for: UsageTotal(), quota: quota) == quota?.formattedPercent,
+          "quota is visible without an imported report")
+    check(UsageBarMode.quota.text(for: UsageTotal()).isEmpty, "no reading produces no percent badge")
+    check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 100) == .systemRed,
+          "critical quota is red")
+    check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 60) == .systemOrange,
+          "warning quota is orange")
+    check(GrokQuota.parse(json(response), now: .distantFuture) == nil,
+          "expired readings never appear as current")
+    check(GrokQuota.parse(json(["status": "error", "usedPercent": 0]), now: now) == nil,
+          "error is not displayed as zero usage")
+}
+
+private func testGrokCLI() throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let executable = root.appendingPathComponent("grok")
+
+    func write(_ script: String) throws {
+        try Data(("#!/bin/sh\n" + script + "\n").utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    }
+
+    try write("""
+    test "$1" = usage && test "$2" = --json || exit 2
+    echo '{"status":"ok","period":"weekly","usedPercent":26.11,"resetsAt":"2099-12-15T13:00:31Z"}'
+    """)
+    check(GrokQuotaClient.fetch(from: executable).reading?.usedPercent == 26.11,
+          "spawns the CLI with the read-only JSON command")
+
+    try write("""
+    echo 'not signed in; run grok login' >&2
+    exit 1
+    """)
+    check(GrokQuotaClient.fetch(from: executable) == .signInRequired, "sign-in failure classified")
+    check(GrokQuotaClient.fetch(from: nil) == .cliMissing, "missing CLI classified")
+}
+
 @main
 struct SwiftTestRunner {
     static func main() {
@@ -287,6 +337,8 @@ struct SwiftTestRunner {
             runTest("tint_and_icon") { testTintAndIcon() }
             runTest("cursor_usage_report") { try testUsageReport() }
             runTest("cursor_usage_replacement") { try testUsageReplacement() }
+            runTest("grok_quota") { testGrokQuota() }
+            runTest("grok_cli") { try testGrokCLI() }
         }
         if failures.isEmpty {
             print("OK: \(passedCount) Swift assertions passed.")

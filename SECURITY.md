@@ -30,10 +30,10 @@ AIStatus is meant to be small enough to audit in one sitting:
 - **No network access of its own.** No `URLSession`, `CFNetwork`, `Network`
   framework, `urllib`, `http` or `socket`. Usage limits come from each tool's
   own CLI on your Mac (`claude -p /usage`, `agy usage --json`,
-  `codex app-server`).
+  `codex app-server`, `grok usage --json`).
 - **No tokens, no Keychain, no auth files.** The app never links the
   `Security` framework, never calls `/usr/bin/security`, and never reads the
-  tools' credential files. Cursor usage comes from a CSV selected by the user.
+  tools' credential files. Cursor usage history comes from a CSV selected by the user.
   AIStatus saves the daily totals by model and leaves out account and agent IDs.
 - **No third-party dependencies and no prebuilt binaries.** Swift uses Apple
   system frameworks; Python uses the standard library. You compile the app

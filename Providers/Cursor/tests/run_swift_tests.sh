@@ -37,6 +37,7 @@ swiftc "${SWIFTC_ARGS[@]}" \
   -framework SwiftUI -framework AppKit \
   -o "$BIN" \
   Sources/Constants.swift \
+  Sources/GrokQuota.swift \
   Sources/Models.swift \
   Sources/Store.swift \
   Sources/Usage.swift \

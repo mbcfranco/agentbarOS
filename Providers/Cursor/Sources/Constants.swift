@@ -32,6 +32,7 @@ enum K {
         .appendingPathComponent("report.json")
 
     static let usageDashboard = URL(string: "https://cursor.com/dashboard/usage")!
+    static let grokUsageDashboard = URL(string: "https://grok.com/dashboard/usage")!
 
     /// Where Cursor.app usually lives; used only to open a session's folder in it.
     static let appCandidates: [URL] = [
