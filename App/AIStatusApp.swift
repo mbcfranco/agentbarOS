@@ -232,18 +232,10 @@ struct ProviderTabs: View {
     let select: (ProviderID) -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(stacked: false).fixedSize(horizontal: true, vertical: false)
-            row(stacked: true)
-        }
-    }
-
-    private func row(stacked: Bool) -> some View {
         HStack(spacing: 4) {
             ForEach(ids) { provider in
                 TabButton(provider: provider, snapshot: snapshots[provider] ?? Snapshot(),
-                          selected: provider == selected, onBar: pinned.contains(provider),
-                          stacked: stacked) {
+                          selected: provider == selected, onBar: pinned.contains(provider)) {
                     select(provider)
                 }
             }
@@ -311,35 +303,14 @@ struct TabButton: View {
     let snapshot: Snapshot
     let selected: Bool
     let onBar: Bool
-    let stacked: Bool
     let action: () -> Void
     @State private var hovering = false
-
-    private var pctText: String {
-        guard let p = snapshot.tabQuotaPct else { return "—" }
-        return "\(Int(p.rounded()))%"
-    }
-
-    private var pctColor: Color {
-        guard let p = snapshot.tabQuotaPct, !snapshot.stale else { return .secondary }
-        if p >= Priority.critical { return .red }
-        if p >= 60 { return .orange }
-        return .secondary
-    }
 
     private var name: some View {
         Text(provider.displayName)
             .font(.caption.weight(selected ? .semibold : .regular))
             .foregroundStyle(selected ? Color.primary : Color.secondary)
             .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var percentage: some View {
-        Text(pctText)
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(pctColor)
-            .fixedSize()
-            .accessibilityLabel(snapshot.planQuotaTitle.map { "\($0) \(pctText)" } ?? pctText)
     }
 
     @ViewBuilder private var waitingDot: some View {
@@ -349,22 +320,10 @@ struct TabButton: View {
         }
     }
 
-    @ViewBuilder private var label: some View {
-        if stacked {
-            VStack(spacing: 2) {
-                name
-                HStack(spacing: 3) {
-                    waitingDot
-                    percentage
-                }
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            HStack(spacing: 4) {
-                waitingDot
-                name
-                percentage
-            }
+    private var label: some View {
+        HStack(spacing: 4) {
+            waitingDot
+            name
         }
     }
 
