@@ -280,7 +280,7 @@ struct SettingsButton: View {
     }
 }
 
-/// One tab: name + 5h %, an orange dot when a session waits for you.
+/// One tab: name and usage, with an orange dot when a session waits for you.
 struct TabButton: View {
     let provider: ProviderID
     let snapshot: Snapshot
@@ -290,12 +290,12 @@ struct TabButton: View {
     @State private var hovering = false
 
     private var pctText: String {
-        guard let p = snapshot.fiveHourPct else { return "—" }
+        guard let p = snapshot.tabQuotaPct else { return "—" }
         return "\(Int(p.rounded()))%"
     }
 
     private var pctColor: Color {
-        guard let p = snapshot.fiveHourPct, !snapshot.stale else { return .secondary }
+        guard let p = snapshot.tabQuotaPct, !snapshot.stale else { return .secondary }
         if p >= Priority.critical { return .red }
         if p >= 60 { return .orange }
         return .secondary
@@ -313,6 +313,8 @@ struct TabButton: View {
                 Text(pctText)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(pctColor)
+                    .fixedSize()
+                    .accessibilityLabel(snapshot.planQuotaTitle.map { "\($0) \(pctText)" } ?? pctText)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)

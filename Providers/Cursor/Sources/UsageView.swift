@@ -8,12 +8,24 @@ struct GrokQuotaCard: View {
     var body: some View {
         Card {
             HStack {
-                Text("Usage limits").font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Text(state.reading?.accountName ?? (state.reading == nil ? "Usage limits" : "Grok Build"))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let plan = state.reading?.plan {
+                    Text(plan).font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer()
-                Link("Dashboard", destination: K.grokUsageDashboard)
-                    .font(.caption2)
-                    .help("Open the Grok usage dashboard")
+                if state.reading != nil {
+                    Text("CLI")
+                        .font(.system(size: 9, weight: .semibold))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.secondary.opacity(0.16)))
+                        .foregroundStyle(.secondary)
+                }
             }
             switch state {
             case .available(let quota):
@@ -38,7 +50,8 @@ struct GrokQuotaCard: View {
         let fill = min(quota.usedPercent / 100, 1)
         return VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(quota.title).font(.caption).foregroundStyle(.secondary)
+                Text(quota.period == "weekly" ? "Weekly (7d)" : quota.title)
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text(quota.formattedPercent)
                     .font(.caption.monospacedDigit())
@@ -53,7 +66,7 @@ struct GrokQuotaCard: View {
             .frame(height: 5)
             .accessibilityHidden(true)
             if let reset = quota.resetsAt {
-                Text("Resets in \(reset, style: .relative)")
+                Text("resets \(reset, style: .relative)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .help(reset.formatted(date: .abbreviated, time: .shortened))
@@ -78,7 +91,7 @@ struct UsageCard: View {
         let history = store.usage?.report(for: settings.usagePeriod, scope: settings.usageModelScope)
         Card {
             HStack {
-                Text(history?.total.reportedCost == nil ? "Token history" : "Cost & tokens")
+                Text(history?.total.reportedCost == nil ? "Tokens" : "Cost & tokens")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -96,23 +109,23 @@ struct UsageCard: View {
             }
 
             if let usage = store.usage, let history {
-                Picker("Models", selection: $settings.usageModelScope) {
-                    ForEach(UsageModelScope.allCases) { scope in
-                        Text(scope.title).tag(scope)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
                 report(history, timeZone: usage.timeZone)
-                importDetails(usage)
+                if usage.skippedRows > 0 {
+                    Text("\(usage.skippedRows) unreadable rows skipped.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                Text("Export a CSV from Cursor’s Usage dashboard to see tokens and any reported costs here.")
+                Button("Import usage history…") { selectCursorUsageFile(for: store) }
+                    .buttonStyle(.link)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .disabled(store.isImportingUsage)
             }
 
+            if store.isImportingUsage {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Importing usage")
+            }
             if let message = store.usageError {
                 Label(message, systemImage: "exclamationmark.circle")
                     .font(.caption)
@@ -120,18 +133,8 @@ struct UsageCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
-                Link("Open dashboard", destination: K.usageDashboard)
-                Spacer()
-                if store.isImportingUsage {
-                    ProgressView().controlSize(.small)
-                        .accessibilityLabel("Importing usage")
-                }
-                Button(store.usage == nil ? "Import CSV…" : "Replace CSV…", action: selectFile)
-                    .disabled(store.isImportingUsage)
-            }
-            .font(.caption)
         }
+        .help(importDateRange)
     }
 
     @ViewBuilder
@@ -169,7 +172,8 @@ struct UsageCard: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            models(report)
+            breakdown("By project", entries: report.projects, total: total)
+            breakdown("By model", entries: report.models, total: total)
         }
     }
 
@@ -200,67 +204,59 @@ struct UsageCard: View {
         }
     }
 
-    private func models(_ report: UsageReport) -> some View {
-        let peak = Double(max(report.models.first?.total.tokens ?? 0, 1))
-        return VStack(alignment: .leading, spacing: 2) {
-            Text("By model").font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(report.models, id: \.name) { model in
-                        let share = Double(model.total.tokens) / peak
-                        HStack(spacing: 6) {
-                            Text(model.name).lineLimit(1).truncationMode(.middle)
-                                .help(model.name)
-                            Spacer(minLength: 4)
-                            Text(UsageFormat.tokens(model.total.tokens))
+    @ViewBuilder
+    private func breakdown(_ title: String, entries: [(name: String, total: UsageTotal)], total: UsageTotal) -> some View {
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption2).foregroundStyle(.tertiary)
+                ForEach(entries.prefix(5), id: \.name) { entry in
+                    let share = min(Double(entry.total.tokens) / Double(max(total.tokens, 1)), 1)
+                    HStack(spacing: 6) {
+                        Text(entry.name).lineLimit(1).truncationMode(.middle)
+                            .help(entry.name)
+                        Spacer(minLength: 4)
+                        Text(UsageFormat.tokens(entry.total.tokens))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .help(entry.total.tokens.formatted() + " tokens")
+                        if total.reportedCost != nil {
+                            Text(entry.total.reportedCost.map(UsageFormat.dollars) ?? "—")
                                 .monospacedDigit()
-                                .help(model.total.tokens.formatted() + " tokens")
-                            if report.total.reportedCost != nil {
-                                Text(model.total.reportedCost.map(UsageFormat.dollars) ?? "—")
-                                    .monospacedDigit()
-                                    .frame(minWidth: 48, alignment: .trailing)
-                            }
+                                .frame(minWidth: 48, alignment: .trailing)
                         }
-                        .font(.caption)
-                        .padding(.horizontal, 4)
-                        .frame(height: 18)
-                        .background(alignment: .leading) {
-                            GeometryReader { geometry in
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(Color.accentColor.opacity(0.12))
-                                    .frame(width: geometry.size.width * share)
-                            }
+                    }
+                    .font(.caption)
+                    .padding(.vertical, 1)
+                    .background(alignment: .leading) {
+                        GeometryReader { geometry in
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color.accentColor.opacity(0.13))
+                                .frame(width: geometry.size.width * share)
                         }
                     }
                 }
+                if entries.count > 5 {
+                    Text("+ \(entries.count - 5) more").font(.caption2).foregroundStyle(.tertiary)
+                }
             }
-            .frame(height: CGFloat(min(report.models.count, 5) * 20 - 2))
         }
     }
 
-    private func importDetails(_ usage: UsageImport) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let first = usage.firstDay, let last = usage.lastDay {
-                let date = Date.FormatStyle(timeZone: usage.timeZone).month(.abbreviated).day().year()
-                Text("Export entries: \(first.formatted(date)) – \(last.formatted(date))")
-            }
-            if usage.skippedRows > 0 {
-                Text("\(usage.skippedRows) unreadable rows skipped.")
-            }
+    private var importDateRange: String {
+        guard let usage = store.usage, let first = usage.firstDay, let last = usage.lastDay else {
+            return "Usage exported from Cursor"
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .help("Imported \(usage.importedAt.formatted(date: .abbreviated, time: .shortened))")
+        let date = Date.FormatStyle(timeZone: usage.timeZone).month(.abbreviated).day().year()
+        return "Export entries \(first.formatted(date)) – \(last.formatted(date))"
     }
+}
 
-    private func selectFile() {
-        let picker = NSOpenPanel()
-        picker.allowedContentTypes = [.commaSeparatedText]
-        picker.message = "Select a CSV exported from the Cursor Usage dashboard."
-        picker.prompt = "Import"
-        picker.begin { response in
-            if response == .OK, let url = picker.url { store.importUsage(from: url) }
-        }
+func selectCursorUsageFile(for store: Store) {
+    let picker = NSOpenPanel()
+    picker.allowedContentTypes = [.commaSeparatedText]
+    picker.message = "Select a CSV exported from the Cursor Usage dashboard."
+    picker.prompt = "Import"
+    picker.begin { response in
+        if response == .OK, let url = picker.url { store.importUsage(from: url) }
     }
 }

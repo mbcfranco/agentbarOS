@@ -105,6 +105,7 @@ struct UsageTotal: Codable, Equatable {
 struct UsageReport {
     let total: UsageTotal
     let daily: [(date: Date, total: UsageTotal)]
+    let projects: [(name: String, total: UsageTotal)]
     let models: [(name: String, total: UsageTotal)]
 }
 
@@ -114,6 +115,8 @@ struct UsageImport: Codable {
     let skippedRows: Int
     // Keep only per-day and per-model totals. The CSV can include user and agent IDs.
     let days: [Date: [String: UsageTotal]]
+    // Older reports and exports without a project column have no project totals.
+    let projectsByDay: [Date: [String: [String: UsageTotal]]]?
 
     var firstDay: Date? { days.keys.min() }
     var lastDay: Date? { days.keys.max() }
@@ -135,6 +138,7 @@ struct UsageImport: Codable {
         let calendar = calendar
         let today = calendar.startOfDay(for: now)
         var models: [String: UsageTotal] = [:]
+        var projects: [String: UsageTotal] = [:]
         var total = UsageTotal()
         let daily = (0..<period.rawValue).reversed().compactMap { offset -> (Date, UsageTotal)? in
             guard let dayInWindow = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
@@ -145,14 +149,22 @@ struct UsageImport: Codable {
                 models[displayName, default: UsageTotal()].merge(value)
                 day.merge(value)
             }
+            for (model, projectTotals) in projectsByDay?[date] ?? [:] where scope.reportLabel(for: model) != nil {
+                for (project, value) in projectTotals {
+                    projects[project, default: UsageTotal()].merge(value)
+                }
+            }
             total.merge(day)
             return (date, day)
         }
-        let sortedModels = models.sorted {
+        return UsageReport(total: total, daily: daily, projects: ranked(projects), models: ranked(models))
+    }
+
+    private func ranked(_ totals: [String: UsageTotal]) -> [(name: String, total: UsageTotal)] {
+        totals.sorted {
             if $0.value.tokens != $1.value.tokens { return $0.value.tokens > $1.value.tokens }
             return $0.key.localizedStandardCompare($1.key) == .orderedAscending
-        }
-        return UsageReport(total: total, daily: daily, models: sortedModels.map { ($0.key, $0.value) })
+        }.map { ($0.key, $0.value) }
     }
 }
 
@@ -234,6 +246,7 @@ enum UsageFile {
         calendar.timeZone = timeZone
         var columns: Columns?
         var days: [Date: [String: UsageTotal]] = [:]
+        var projectsByDay: [Date: [String: [String: UsageTotal]]] = [:]
         var skippedRows = 0
 
         try CSV.scan(bytes) { fields in
@@ -257,11 +270,16 @@ enum UsageFile {
             let day = calendar.startOfDay(for: date)
             let reportedCost = header.cost.flatMap { decimal(fields[$0]) }
             days[day, default: [:]][model, default: UsageTotal()].record(tokens: tokens, cost: reportedCost)
+            if let projectIndex = header.project, let project = projectLabel(fields[projectIndex]) {
+                projectsByDay[day, default: [:]][model, default: [:]][project, default: UsageTotal()]
+                    .record(tokens: tokens, cost: reportedCost)
+            }
         }
 
         guard columns != nil else { throw UsageImportError.missingColumns }
         guard !days.isEmpty else { throw UsageImportError.noUsableRows }
-        return UsageImport(importedAt: now, timeZone: timeZone, skippedRows: skippedRows, days: days)
+        return UsageImport(importedAt: now, timeZone: timeZone, skippedRows: skippedRows, days: days,
+                           projectsByDay: projectsByDay.isEmpty ? nil : projectsByDay)
     }
 
     private struct Columns {
@@ -270,6 +288,7 @@ enum UsageFile {
         let model: Int
         let tokens: Int
         let cost: Int?
+        let project: Int?
 
         init(_ fields: [String]) throws {
             let names = fields.map { $0.lowercased() }
@@ -283,7 +302,15 @@ enum UsageFile {
             self.model = model
             self.tokens = tokens
             self.cost = names.firstIndex(of: "cost")
+            self.project = names.firstIndex(of: "project") ?? names.firstIndex(of: "repository")
         }
+    }
+
+    private static func projectLabel(_ field: String) -> String? {
+        let location = field.replacingOccurrences(of: "\\", with: "/")
+        guard let last = location.split(separator: "/").last, last != "-" else { return nil }
+        let label = String(last.prefix(96).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        return label.isEmpty ? nil : label
     }
 
     private static func integer(_ field: String) -> Int64? {

@@ -16,10 +16,9 @@ public struct HubSnapshot {
     public let working: Bool
     /// Newest update among the sessions shown.
     public let lastActivity: Date?
-    /// Grok Build plan quota is independent of the hub's five-hour ranking.
-    public let fiveHourPct: Double?
-    /// No five-hour quota reading is available.
-    public let stale: Bool
+    /// The current Grok Build plan quota, displayed on the Cursor tab.
+    public let planQuotaPct: Double?
+    public let planQuotaTitle: String?
 }
 
 extension Store {
@@ -28,8 +27,8 @@ extension Store {
             waiting: headline == .waiting,
             working: headline == .working,
             lastActivity: sessions.map(\.updatedAt).max(),
-            fiveHourPct: nil,
-            stale: true
+            planQuotaPct: grokQuota.reading?.usedPercent,
+            planQuotaTitle: grokQuota.reading?.title
         )
     }
 

@@ -208,8 +208,8 @@ private func testCursorGlyph() {
     check(alpha(7, 4) > 0.9, "cube has a filled roof")
     check(alpha(3, 10) > 0.9, "cube has a filled left face")
     check(alpha(9, 7) < 0.1, "cube has an open center")
-    check(alpha(11.7, 13.7) > 0.9, "badge dot is filled")
-    check(alpha(12, 10.4) < 0.1, "badge has a clear gap against the right face")
+    check(alpha(12, 10.4) > 0.9, "official cube has a continuous right face")
+    check(alpha(15.1, 14.2) < 0.1, "the area outside the cube is clear")
 }
 
 // MARK: - Python -> Swift contract
@@ -321,9 +321,28 @@ private func testGrokBuildModelScope() throws {
     check(imported.today(scope: .featured, now: now).tokens == 1500, "today's focused badge agrees with the chart")
 }
 
+private func testGrokBuildProjectHistory() throws {
+    let csv = """
+    Date,Model,Total Tokens,Cost,Repository
+    2026-03-17T10:00:00Z,grok-4.7,100,$0.02,owner/example
+    2026-03-17T12:00:00Z,composer-2.5,200,$0.04,owner/another
+    2026-03-17T14:00:00Z,third-party,400,$0.08,owner/example
+    2026-03-17T16:00:00Z,grok-4.7,800,$0.16,-
+    """
+    let now = Parse.date("2026-03-17T18:00:00Z")!
+    let imported = try UsageFile.parse(Data(csv.utf8), now: now, timeZone: TimeZone(secondsFromGMT: 0)!)
+    let focused = imported.report(for: .today, scope: .featured, now: now)
+    let all = imported.report(for: .today, scope: .all, now: now)
+    check(focused.projects.map(\.name) == ["another", "example"], "ranks the selected models by project")
+    check(focused.projects.map { $0.total.tokens } == [200, 100], "only explicitly attributed usage is grouped")
+    check(focused.total.tokens == 1100, "unattributed usage still appears in the total")
+    check(all.projects.first?.total.tokens == 500, "all models includes third-party project usage")
+}
+
 private func testGrokQuota() {
     let response: [String: Any] = [
         "status": "ok",
+        "plan": "Premium",
         "period": "weekly",
         "usedPercent": 100.0,
         "resetsAt": "2099-12-15T13:00:31Z",
@@ -333,6 +352,7 @@ private func testGrokQuota() {
     check(quota?.title == "Weekly quota", "describes the CLI's actual quota period")
     check(quota?.usedPercent == 100, "accepts the quota from Grok Build 2.x")
     check(quota?.resetsAt == Parse.date("2099-12-15T13:00:31Z"), "reads the plan reset")
+    check(quota?.plan == "Premium", "reads the active plan for display")
     check(UsageBarMode.quota.text(for: UsageTotal(), quota: quota) == quota?.formattedPercent,
           "quota is visible without an imported report")
     check(UsageBarMode.quota.text(for: UsageTotal()).isEmpty, "no reading produces no percent badge")
@@ -357,11 +377,20 @@ private func testGrokCLI() throws {
     }
 
     try write("""
-    test "$1" = usage && test "$2" = --json || exit 2
-    echo '{"status":"ok","period":"weekly","usedPercent":26.11,"resetsAt":"2099-12-15T13:00:31Z"}'
+    case "$*" in
+      "usage --json")
+        echo '{"status":"ok","period":"weekly","usedPercent":26.11,"resetsAt":"2099-12-15T13:00:31Z"}'
+        ;;
+      "whoami --format json")
+        echo '{"isAuthenticated":true,"userInfo":{"email":"builder@example.com","firstName":"Example"}}'
+        ;;
+      *) exit 2 ;;
+    esac
     """)
-    check(GrokQuotaClient.fetch(from: executable).reading?.usedPercent == 26.11,
+    let quota = GrokQuotaClient.fetch(from: executable).reading
+    check(quota?.usedPercent == 26.11,
           "spawns the CLI with the read-only JSON command")
+    check(quota?.accountName == "builder", "uses the account name without displaying the full address")
 
     try write("""
     echo 'not signed in; run grok login' >&2
@@ -390,6 +419,7 @@ struct SwiftTestRunner {
             runTest("cursor_usage_report") { try testUsageReport() }
             runTest("cursor_usage_replacement") { try testUsageReplacement() }
             runTest("grok_build_model_scope") { try testGrokBuildModelScope() }
+            runTest("grok_build_project_history") { try testGrokBuildProjectHistory() }
             runTest("grok_quota") { testGrokQuota() }
             runTest("grok_cli") { try testGrokCLI() }
         }

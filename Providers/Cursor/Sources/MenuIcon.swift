@@ -1,38 +1,50 @@
 // MenuIcon.swift
 //
-// The Cursor cube and dot, drawn as a monochrome vector for the menu bar and panel.
+// The official 2D Cursor cube, drawn in the current menu bar or panel ink.
 
 import AppKit
 import Foundation
 
 enum MenuIcon {
-    private static let glyphSize: CGFloat = 32
-    private static let badge = CGRect(x: 19, y: 20, width: 12, height: 12)
-
-    // Faces of the cube use the same ink. The open face and the gap around the
-    // badge are transparent so the icon works against any menu bar background.
+    // Cursor brand kit (cursor.com/brand), General Logos/Cube/SVG/CUBE_2D_DARK.svg.
+    private static let brandSize = CGSize(width: 466.73, height: 532.09)
     private static let cube: CGPath = {
         let path = CGMutablePath()
 
-        path.move(to: CGPoint(x: 1, y: 8))
-        path.addLine(to: CGPoint(x: 13.9, y: 0.6))
-        path.addQuadCurve(to: CGPoint(x: 16.1, y: 0.6), control: CGPoint(x: 15, y: -0.5))
-        path.addLine(to: CGPoint(x: 29, y: 8))
+        path.move(to: CGPoint(x: 457.43, y: 125.94))
+        path.addLine(to: CGPoint(x: 244.42, y: 2.96))
+        path.addCurve(to: CGPoint(x: 222.30, y: 2.96),
+                      control1: CGPoint(x: 237.58, y: -0.99), control2: CGPoint(x: 229.14, y: -0.99))
+        path.addLine(to: CGPoint(x: 9.30, y: 125.94))
+        path.addCurve(to: CGPoint(x: 0, y: 142.05),
+                      control1: CGPoint(x: 3.55, y: 129.26), control2: CGPoint(x: 0, y: 135.40))
+        path.addLine(to: CGPoint(x: 0, y: 390.04))
+        path.addCurve(to: CGPoint(x: 9.30, y: 406.15),
+                      control1: CGPoint(x: 0, y: 396.69), control2: CGPoint(x: 3.55, y: 402.83))
+        path.addLine(to: CGPoint(x: 222.31, y: 529.13))
+        path.addCurve(to: CGPoint(x: 244.43, y: 529.13),
+                      control1: CGPoint(x: 229.15, y: 533.08), control2: CGPoint(x: 237.59, y: 533.08))
+        path.addLine(to: CGPoint(x: 457.44, y: 406.15))
+        path.addCurve(to: CGPoint(x: 466.74, y: 390.04),
+                      control1: CGPoint(x: 463.19, y: 402.83), control2: CGPoint(x: 466.74, y: 396.69))
+        path.addLine(to: CGPoint(x: 466.74, y: 142.05))
+        path.addCurve(to: CGPoint(x: 457.44, y: 125.94),
+                      control1: CGPoint(x: 466.74, y: 135.40), control2: CGPoint(x: 463.19, y: 129.26))
         path.closeSubpath()
 
-        path.move(to: CGPoint(x: 1, y: 8))
-        path.addLine(to: CGPoint(x: 15, y: 16))
-        path.addLine(to: CGPoint(x: 15, y: 32))
-        path.addQuadCurve(to: CGPoint(x: 13.9, y: 31.7), control: CGPoint(x: 14.5, y: 32))
-        path.addLine(to: CGPoint(x: 2.1, y: 24.7))
-        path.addQuadCurve(to: CGPoint(x: 1, y: 23), control: CGPoint(x: 1, y: 24.1))
-        path.closeSubpath()
-
-        path.move(to: CGPoint(x: 29, y: 8))
-        path.addLine(to: CGPoint(x: 29, y: 23))
-        path.addQuadCurve(to: CGPoint(x: 27.9, y: 24.7), control: CGPoint(x: 29, y: 24.1))
-        path.addLine(to: CGPoint(x: 16.1, y: 31.7))
-        path.addQuadCurve(to: CGPoint(x: 15, y: 32), control: CGPoint(x: 15.5, y: 32))
+        path.move(to: CGPoint(x: 444.05, y: 151.99))
+        path.addLine(to: CGPoint(x: 238.42, y: 508.15))
+        path.addCurve(to: CGPoint(x: 233.36, y: 506.79),
+                      control1: CGPoint(x: 237.03, y: 510.55), control2: CGPoint(x: 233.36, y: 509.57))
+        path.addLine(to: CGPoint(x: 233.36, y: 273.58))
+        path.addCurve(to: CGPoint(x: 226.83, y: 262.27),
+                      control1: CGPoint(x: 233.36, y: 268.92), control2: CGPoint(x: 230.87, y: 264.61))
+        path.addLine(to: CGPoint(x: 24.87, y: 145.67))
+        path.addCurve(to: CGPoint(x: 26.23, y: 140.61),
+                      control1: CGPoint(x: 22.47, y: 144.28), control2: CGPoint(x: 23.45, y: 140.61))
+        path.addLine(to: CGPoint(x: 437.49, y: 140.61))
+        path.addCurve(to: CGPoint(x: 444.06, y: 152),
+                      control1: CGPoint(x: 443.33, y: 140.61), control2: CGPoint(x: 446.98, y: 146.94))
         path.closeSubpath()
 
         return path
@@ -73,21 +85,14 @@ enum MenuIcon {
             }
 
             ctx.saveGState()
-            ctx.translateBy(x: 0, y: (height + glyphSide) / 2 + lift - 0.25)
-            let scale = glyphSide / glyphSize
+            let scale = glyphSide / brandSize.height
+            ctx.translateBy(x: (glyphSide - brandSize.width * scale) / 2,
+                            y: (height + glyphSide) / 2 + lift)
             ctx.scaleBy(x: scale, y: -scale)
             ctx.setAlpha(alpha)
             tint.setFill()
-
-            ctx.saveGState()
-            ctx.addRect(CGRect(x: 0, y: 0, width: glyphSize, height: glyphSize))
-            ctx.addEllipse(in: badge.insetBy(dx: -3.2, dy: -3.2))
-            ctx.clip(using: .evenOdd)
             ctx.addPath(cube)
-            ctx.fillPath()
-            ctx.restoreGState()
-
-            ctx.fillEllipse(in: badge)
+            ctx.fillPath(using: .evenOdd)
             ctx.restoreGState()
 
             if !text.isEmpty {

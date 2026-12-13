@@ -34,7 +34,8 @@ AIStatus is meant to be small enough to audit in one sitting:
 - **No tokens, no Keychain, no auth files.** The app never links the
   `Security` framework, never calls `/usr/bin/security`, and never reads the
   tools' credential files. Cursor usage history comes from a CSV selected by the user.
-  AIStatus saves the daily totals by model and leaves out account and agent IDs.
+  AIStatus saves daily totals by model and, when available, by project. It
+  leaves out account and agent IDs.
 - **No third-party dependencies and no prebuilt binaries.** Swift uses Apple
   system frameworks; Python uses the standard library. You compile the app
   yourself with `./build.sh`.
