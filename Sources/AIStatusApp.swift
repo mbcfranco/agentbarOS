@@ -6,7 +6,7 @@
 // compiled here as a module: its Store keeps doing everything it does in the
 // standalone app (reading disk, asking its CLI for usage, scanning transcripts),
 // and its PanelView is shown as-is inside a tab. This file only decides WHICH
-// provider owns the single menu bar item, and hosts the tabs.
+// two providers the single menu bar item shows, and hosts the tabs.
 
 import AppKit
 import ClaudeCore
@@ -22,20 +22,15 @@ final class Hub: ObservableObject {
     let gemini = GeminiCore.Store()
     let codex = CodexCore.Store()
 
-    /// Provider pinned to the menu bar from the panel. Only a waiting session
-    /// takes the item away from it.
-    @Published var pinned: Provider? {
-        didSet { UserDefaults.standard.set(pinned?.rawValue, forKey: "pinned") }
+    /// The two providers shown on the menu bar, oldest choice first.
+    @Published private(set) var slots: [Provider] {
+        didSet { UserDefaults.standard.set(slots.map(\.rawValue), forKey: "barSlots") }
     }
-
-    /// While the panel is open the item never switches provider: the panel is
-    /// anchored to the item, and a width change would slide the window sideways.
-    private(set) var frozen: Provider?
 
     private var bag = Set<AnyCancellable>()
 
     init() {
-        pinned = UserDefaults.standard.string(forKey: "pinned").flatMap(Provider.init)
+        slots = BarSlots.load(UserDefaults.standard.stringArray(forKey: "barSlots"))
         // Every provider change (data, settings, icon animation frame) redraws
         // the item. objectWillChange is the contract SwiftUI already expects.
         Publishers.MergeMany(claude.hubChanges, gemini.hubChanges, codex.hubChanges)
@@ -55,10 +50,8 @@ final class Hub: ObservableObject {
         ]
     }
 
-    var barProvider: Provider {
-        if let f = frozen { return f }
-        return Priority.pick(snapshots, pinned: pinned)
-    }
+    func isOnBar(_ p: Provider) -> Bool { slots.contains(p) }
+    func toggleOnBar(_ p: Provider) { slots = BarSlots.toggle(p, in: slots) }
 
     func image(for provider: Provider) -> NSImage {
         switch provider {
@@ -68,11 +61,31 @@ final class Hub: ObservableObject {
         }
     }
 
-    func panelOpened() { frozen = Priority.pick(snapshots, pinned: pinned) }
-    func panelClosed() { frozen = nil; objectWillChange.send() }
-
-    func togglePin(_ provider: Provider) {
-        pinned = (pinned == provider) ? nil : provider
+    /// The bar providers' own images side by side, plus a small orange dot
+    /// when the provider off the bar has a session waiting for you.
+    func barImage() -> NSImage {
+        let images = BarSlots.display(slots).map(image(for:))
+        let dot = BarSlots.hiddenWaiting(snapshots, slots: slots)
+        let gap: CGFloat = 8, dotSize: CGFloat = 5
+        let height = images.map(\.size.height).max() ?? 18
+        var width = images.map(\.size.width).reduce(0, +) + gap * CGFloat(max(0, images.count - 1))
+        if dot { width += 4 + dotSize }
+        let out = NSImage(size: NSSize(width: ceil(width), height: height), flipped: false) { _ in
+            var x: CGFloat = 0
+            for img in images {
+                img.draw(in: NSRect(x: x, y: (height - img.size.height) / 2,
+                                    width: img.size.width, height: img.size.height))
+                x += img.size.width + gap
+            }
+            if dot {
+                NSColor.systemOrange.setFill()
+                NSBezierPath(ovalIn: NSRect(x: x - gap + 4, y: (height - dotSize) / 2,
+                                            width: dotSize, height: dotSize)).fill()
+            }
+            return true
+        }
+        out.isTemplate = false
+        return out
     }
 }
 
@@ -82,9 +95,9 @@ struct HubLabel: View {
     @ObservedObject var hub: Hub
 
     var body: some View {
-        // .original: keep each provider's own colours (waiting orange, done
-        // green, critical red).
-        Image(nsImage: hub.image(for: hub.barProvider))
+        // One composed image: a MenuBarExtra label renders a single image
+        // reliably. .original keeps each provider's own colours.
+        Image(nsImage: hub.barImage())
             .renderingMode(.original)
     }
 }
@@ -93,10 +106,8 @@ struct HubLabel: View {
 
 struct HubPanel: View {
     @ObservedObject var hub: Hub
-    /// Tab the user clicked in this opening; nil = the provider on the bar.
-    @State private var chosen: Provider?
-
-    private var current: Provider { chosen ?? hub.barProvider }
+    /// Tab shown; set when the panel opens, then by clicking a tab.
+    @State private var current: Provider = .claude
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,11 +121,7 @@ struct HubPanel: View {
             }
         }
         .frame(width: 306)
-        .onAppear { hub.panelOpened() }
-        .onDisappear {
-            chosen = nil
-            hub.panelClosed()
-        }
+        .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 
     private var tabs: some View {
@@ -122,13 +129,16 @@ struct HubPanel: View {
         return HStack(spacing: 4) {
             ForEach(Provider.allCases) { p in
                 TabButton(provider: p, snapshot: snaps[p] ?? Snapshot(),
-                          selected: p == current, onBar: p == hub.barProvider) {
-                    chosen = p
+                          selected: p == current, onBar: hub.isOnBar(p)) {
+                    current = p
                 }
             }
             Spacer(minLength: 4)
-            PinButton(pinned: hub.pinned == current, title: current.title) {
-                hub.togglePin(current)
+            BarToggle(onBar: hub.isOnBar(current), title: current.title,
+                      replaces: hub.isOnBar(current) ? nil
+                          : (hub.slots.count >= BarSlots.capacity ? hub.slots.first?.title : nil),
+                      isLast: hub.isOnBar(current) && hub.slots.count == 1) {
+                hub.toggleOnBar(current)
             }
         }
     }
@@ -183,33 +193,44 @@ struct TabButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help(onBar ? "\(provider.title) — na barra agora" : provider.title)
+        .help(onBar ? "\(provider.title) — na barra" : "\(provider.title) — fora da barra")
     }
 }
 
-/// Pin the selected provider to the menu bar (a waiting session still wins).
-struct PinButton: View {
-    let pinned: Bool
+/// Show / hide the selected provider on the menu bar (two at most).
+struct BarToggle: View {
+    let onBar: Bool
     let title: String
+    /// Provider that leaves the bar if this one is added (bar already full).
+    let replaces: String?
+    /// The only provider left on the bar: it can't be removed.
+    let isLast: Bool
     let action: () -> Void
     @State private var hovering = false
 
+    private var help: String {
+        if isLast { return "\(title) está na barra (precisa ficar pelo menos um)" }
+        if onBar { return "Tirar \(title) da barra" }
+        if let r = replaces { return "Mostrar \(title) na barra no lugar de \(r)" }
+        return "Mostrar \(title) na barra"
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: pinned ? "pin.fill" : "pin")
+            Image(systemName: onBar ? "pin.fill" : "pin")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(pinned || hovering ? Color.primary : Color.secondary)
+                .foregroundStyle(onBar || hovering ? Color.primary : Color.secondary)
                 .frame(width: 20, height: 20)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(hovering ? 0.09 : 0))
+                        .fill(Color.primary.opacity(hovering && !isLast ? 0.09 : 0))
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isLast)
         .onHover { hovering = $0 }
-        .help(pinned ? "Desafixar \(title) da barra"
-                     : "Fixar \(title) na barra (sessão esperando você ainda aparece)")
+        .help(help)
     }
 }
 

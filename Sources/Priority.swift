@@ -1,6 +1,6 @@
 // Priority.swift
 //
-// Which provider owns the single menu bar item. Plain Swift with no provider
+// Which providers the menu bar shows and which tab the panel opens on. Plain Swift with no provider
 // module imports, so tests/test_priority.swift can compile it alone.
 
 import Foundation
@@ -39,7 +39,8 @@ enum Priority {
     /// 5h usage at or above this is shown red in the tabs.
     static let critical: Double = 85
 
-    /// Which provider owns the menu bar item, in this order:
+    /// The most relevant provider (used for the tab the panel opens on), in
+    /// this order:
     ///
     /// 1. a session waiting for you (approval, question): you must act;
     /// 2. the provider you pinned in the panel;
@@ -80,5 +81,57 @@ enum Priority {
         if let p = leastLeft(all.filter { inUse($0.1) }) { return p }
         if let p = leastLeft(all.filter { $0.1.fiveHourPct != nil }) { return p }
         return .claude
+    }
+}
+
+// MARK: - Bar slots
+
+/// The menu bar always shows TWO providers side by side, chosen by the user
+/// (default Claude + Gemini). They never switch on their own; the third one is
+/// a click away in the panel.
+enum BarSlots {
+    static let capacity = 2
+    static let defaults: [Provider] = [.claude, .gemini]
+
+    /// Saved choice -> slots, oldest choice first. Bad or empty -> defaults.
+    static func load(_ raw: [String]?) -> [Provider] {
+        var out: [Provider] = []
+        for r in raw ?? [] {
+            if let p = Provider(rawValue: r), !out.contains(p) { out.append(p) }
+        }
+        if out.isEmpty { return defaults }
+        return Array(out.suffix(capacity))
+    }
+
+    /// Show / hide a provider on the bar. Adding a third replaces the oldest
+    /// choice; the last one can't be removed (the item would vanish).
+    static func toggle(_ p: Provider, in slots: [Provider]) -> [Provider] {
+        if slots.contains(p) {
+            return slots.count > 1 ? slots.filter { $0 != p } : slots
+        }
+        return Array((slots + [p]).suffix(capacity))
+    }
+
+    /// Left-to-right order on the bar: always Claude, Gemini, Codex, so a
+    /// provider never changes place.
+    static func display(_ slots: [Provider]) -> [Provider] {
+        Provider.allCases.filter(slots.contains)
+    }
+
+    /// A provider that is NOT on the bar has a session waiting for you: the
+    /// bar shows a small orange dot (it never swaps providers on its own).
+    static func hiddenWaiting(_ states: [Provider: Snapshot], slots: [Provider]) -> Bool {
+        Provider.allCases.contains { !slots.contains($0) && states[$0]?.waiting == true }
+    }
+
+    /// Tab the panel opens on: a waiting provider (even one off the bar), else
+    /// the bar provider with the least limit left (Priority.pick on the bar).
+    static func initialTab(_ states: [Provider: Snapshot], slots: [Provider],
+                           now: Date = Date()) -> Provider {
+        if states.values.contains(where: { $0.waiting }) {
+            return Priority.pick(states, pinned: nil, now: now)
+        }
+        let onBar = states.filter { slots.contains($0.key) }
+        return onBar.isEmpty ? (slots.first ?? .claude) : Priority.pick(onBar, pinned: nil, now: now)
     }
 }
