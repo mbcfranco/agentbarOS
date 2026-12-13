@@ -221,10 +221,14 @@ struct SessionsCard: View {
 
 public struct PanelView: View {
     @ObservedObject var store: Store
+    private let width: CGFloat
     @ObservedObject private var settings = Settings.shared
     @State private var refreshSpin: Double = 0
 
-    public init(store: Store) { self.store = store }
+    public init(store: Store, width: CGFloat = 306) {
+        self.store = store
+        self.width = width
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -235,7 +239,7 @@ public struct PanelView: View {
             footer
         }
         .padding(12)
-        .frame(width: 306)
+        .frame(width: width)
         .onAppear { store.panelDidOpen() }
     }
 

@@ -172,6 +172,8 @@ struct HubLabel: View {
 // MARK: - Panel
 
 struct HubPanel: View {
+    static let width: CGFloat = 306 * 1.10
+
     @ObservedObject var hub: Hub
     /// Tab shown; set when the panel opens, then by clicking a tab.
     @State private var current: ProviderID = .claude
@@ -201,18 +203,14 @@ struct HubPanel: View {
                 }
             }
         }
-        .frame(width: 306)
+        .frame(width: Self.width)
         .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 
     private func tabs(_ ids: [ProviderID], shown: ProviderID) -> some View {
-        let snaps = hub.snapshots
-        return HStack(spacing: 4) {
-            ForEach(ids) { p in
-                TabButton(provider: p, snapshot: snaps[p] ?? Snapshot(),
-                          selected: p == shown, onBar: hub.isOnBar(p)) {
-                    current = p
-                }
+        HStack(spacing: 4) {
+            ProviderTabs(ids: ids, snapshots: hub.snapshots, selected: shown, pinned: hub.slots) { provider in
+                current = provider
             }
             Spacer(minLength: 4)
             BarToggle(onBar: hub.isOnBar(shown), title: shown.displayName,
@@ -222,6 +220,33 @@ struct HubPanel: View {
                 hub.toggleOnBar(shown)
             }
             SettingsButton()
+        }
+    }
+}
+
+struct ProviderTabs: View {
+    let ids: [ProviderID]
+    let snapshots: [ProviderID: Snapshot]
+    let selected: ProviderID
+    let pinned: [ProviderID]
+    let select: (ProviderID) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(stacked: false).fixedSize(horizontal: true, vertical: false)
+            row(stacked: true)
+        }
+    }
+
+    private func row(stacked: Bool) -> some View {
+        HStack(spacing: 4) {
+            ForEach(ids) { provider in
+                TabButton(provider: provider, snapshot: snapshots[provider] ?? Snapshot(),
+                          selected: provider == selected, onBar: pinned.contains(provider),
+                          stacked: stacked) {
+                    select(provider)
+                }
+            }
         }
     }
 }
@@ -286,6 +311,7 @@ struct TabButton: View {
     let snapshot: Snapshot
     let selected: Bool
     let onBar: Bool
+    let stacked: Bool
     let action: () -> Void
     @State private var hovering = false
 
@@ -301,21 +327,50 @@ struct TabButton: View {
         return .secondary
     }
 
+    private var name: some View {
+        Text(provider.displayName)
+            .font(.caption.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var percentage: some View {
+        Text(pctText)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(pctColor)
+            .fixedSize()
+            .accessibilityLabel(snapshot.planQuotaTitle.map { "\($0) \(pctText)" } ?? pctText)
+    }
+
+    @ViewBuilder private var waitingDot: some View {
+        if snapshot.waiting {
+            Circle().fill(Color.orange).frame(width: 6, height: 6)
+                .accessibilityLabel("Waiting for you")
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        if stacked {
+            VStack(spacing: 2) {
+                name
+                HStack(spacing: 3) {
+                    waitingDot
+                    percentage
+                }
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            HStack(spacing: 4) {
+                waitingDot
+                name
+                percentage
+            }
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if snapshot.waiting {
-                    Circle().fill(Color.orange).frame(width: 6, height: 6)
-                }
-                Text(provider.displayName)
-                    .font(.caption.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-                Text(pctText)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(pctColor)
-                    .fixedSize()
-                    .accessibilityLabel(snapshot.planQuotaTitle.map { "\($0) \(pctText)" } ?? pctText)
-            }
+            label
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(

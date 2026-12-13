@@ -41,7 +41,7 @@ enum ProviderFactory {
                     return Snapshot(waiting: h.waiting, working: h.working, lastActivity: h.lastActivity,
                                     fiveHourPct: h.fiveHourPct, stale: h.stale) },
                 barImage: { s.hubBarImage() },
-                panel: { AnyView(ClaudeCore.PanelView(store: s)) },
+                panel: { AnyView(ClaudeCore.PanelView(store: s, width: HubPanel.width)) },
                 changes: s.hubChanges)
         case .gemini:
             let s = GeminiCore.Store()
@@ -51,7 +51,7 @@ enum ProviderFactory {
                     return Snapshot(waiting: h.waiting, working: h.working, lastActivity: h.lastActivity,
                                     fiveHourPct: h.fiveHourPct, stale: h.stale) },
                 barImage: { s.hubBarImage() },
-                panel: { AnyView(GeminiCore.PanelView(store: s)) },
+                panel: { AnyView(GeminiCore.PanelView(store: s, width: HubPanel.width)) },
                 changes: s.hubChanges)
         case .codex:
             let s = CodexCore.Store()
@@ -61,7 +61,7 @@ enum ProviderFactory {
                     return Snapshot(waiting: h.waiting, working: h.working, lastActivity: h.lastActivity,
                                     fiveHourPct: h.fiveHourPct, stale: h.stale) },
                 barImage: { s.hubBarImage() },
-                panel: { AnyView(CodexCore.PanelView(store: s)) },
+                panel: { AnyView(CodexCore.PanelView(store: s, width: HubPanel.width)) },
                 changes: s.hubChanges)
         case .cursor:
             // ---- Cursor registration spot ------------------------------------
@@ -77,7 +77,7 @@ enum ProviderFactory {
                                     fiveHourPct: nil, stale: h.planQuotaPct == nil,
                                     planQuotaPct: h.planQuotaPct, planQuotaTitle: h.planQuotaTitle) },
                 barImage: { s.hubBarImage() },
-                panel: { AnyView(CursorCore.PanelView(store: s)) },
+                panel: { AnyView(CursorCore.PanelView(store: s, width: HubPanel.width)) },
                 changes: s.hubChanges)
             #else
             return nil // registered when CursorCore is linked
