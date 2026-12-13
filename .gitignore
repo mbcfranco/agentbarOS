@@ -1,9 +1,18 @@
 # Built app and intermediate build products (./build.sh recreates both).
 AIStatus.app/
+*.app/
+*.app
 build/
 
 # Finder noise.
 .DS_Store
+
+# Diagnostic files a provider may write while troubleshooting.
+debug.jsonl
+DEBUG
+
+# Backups setup.py makes before touching a tool's config.
+*.aistatus-backup-*
 
 # Local agent notes (never published).
 memory.md

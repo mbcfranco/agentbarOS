@@ -1,0 +1,120 @@
+name: CI
+
+# Security invariant: NEVER use `pull_request_target` here. Pull requests from
+# forks run with a read-only token and no repository secrets.
+# Push runs only on main: dev is checked by its pull request to main, so the
+# same commit is not verified twice (push + pull_request).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Build and test (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pin the SDK of the runner's Xcode
+        # build.sh and the test runners honor SDKROOT (see select-sdk.sh).
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+
+      - name: Build AIStatus.app
+        run: ./build.sh
+
+      - name: Audit the built binary
+        run: |
+          BIN="AIStatus.app/Contents/MacOS/AIStatus"
+          test -x "$BIN"
+          if nm -u "$BIN" | grep -iE 'SecItem|SecKeychain|SecTrust'; then
+            echo "::error::Keychain / Security symbols linked in the binary"
+            exit 1
+          fi
+          if nm -u "$BIN" | grep -iE 'URLSession|CFNetwork|NSURLConnection|NWConnection|nw_connection'; then
+            echo "::error::Network symbols linked in the binary"
+            exit 1
+          fi
+          if strings "$BIN" | grep -iE '/usr/bin/security|oauth_creds|mcp_oauth_tokens|\.credentials\.json|oauthToken'; then
+            echo "::error::Credential file or security tool referenced in the binary"
+            exit 1
+          fi
+          echo "Binary audit passed."
+
+      - name: App Swift tests
+        run: ./tests/run_tests.sh
+
+      - name: App Python tests (incl. repository hygiene)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Provider Python tests
+        run: |
+          for dir in Providers/*/; do
+            if [ -d "${dir}tests" ] && ls "${dir}"tests/test_*.py >/dev/null 2>&1; then
+              echo "::group::${dir}"
+              (cd "$dir" && python3 -m unittest discover -s tests -v)
+              echo "::endgroup::"
+            fi
+          done
+
+      - name: Provider Swift tests
+        run: |
+          for script in Providers/*/tests/run_swift_tests.sh; do
+            if [ -f "$script" ]; then
+              echo "::group::${script}"
+              "$script"
+              echo "::endgroup::"
+            fi
+          done
+
+  lint:
+    name: ShellCheck and secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # gitleaks CLI (MIT): a pinned release verified by SHA-256, so no
+      # third-party action code runs and no license key or token is needed.
+      # Bump both values together (checksums: the release's checksums.txt).
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout repository (full history for the secret scan)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: ShellCheck every shell script
+        run: |
+          command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+
+      - name: Install gitleaks (checksum verified)
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+
+      - name: Scan git history for secrets
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --exit-code 1 .
