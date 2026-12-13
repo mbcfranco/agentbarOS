@@ -53,7 +53,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>AIStatus</string>
   <key>CFBundleDisplayName</key><string>AIStatus</string>
-  <key>CFBundleIdentifier</key><string>local.aistatus</string>
+  <key>CFBundleIdentifier</key><string>io.github.mbcfranco.aistatus</string>
   <key>CFBundleExecutable</key><string>AIStatus</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
@@ -64,6 +64,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# Each provider's setup.py and hook scripts go in the bundle, so the app can
+# set a tool up (Settings > Tools, onboarding) without the repo around.
+for dir in Providers/*/; do
+  name="$(basename "$dir")"
+  dest="$APP/Contents/Resources/Providers/$name"
+  if [ -f "$dir/setup.py" ]; then
+    mkdir -p "$dest"
+    cp "$dir/setup.py" "$dest/setup.py"
+  fi
+  if [ -d "$dir/scripts" ]; then
+    mkdir -p "$dest"
+    rsync -a --exclude '__pycache__' --exclude '*.pyc' "$dir/scripts/" "$dest/scripts/"
+  fi
+done
 
 echo "Compiling AIStatus..."
 swiftc -O -parse-as-library \
