@@ -1,108 +1,109 @@
 // ClaudeBarLocal.swift
 //
-// Menu bar do Claude Code.
+// The Claude provider of AIStatus: Claude Code in the menu bar.
 //
-// Quatro fontes, da mais viva para a mais teimosa:
+// Four sources, from the most live to the most stubborn:
 //
-//   1. O proprio Claude Code, sob demanda: `claude -p /usage`
-//        O app roda a CLI do Claude Code (um comando local: zero token de modelo,
-//        custo $0, ~4s) e quem busca o uso e ela, com o login dela. A resposta
-//        cai no cache da fonte 3, que o app ja le. O app nunca toca credencial:
-//        nada de Keychain, nada de token, nenhuma chamada de rede propria.
-//        Dispara quando VOCE abre o painel, com piso de 60s, e num timer de 300s
-//        que fica em silencio enquanto alguma fonte passiva estiver fresca e com
-//        a agenda resolvida. Vale para todas as contas: para uma conta fora de
-//        ~/.claude, a CLI roda com CLAUDE_CONFIG_DIR apontado para ela. Ver
-//        Store.maybeFetchUsage e ClaudeCLI.
+//   1. Claude Code itself, on demand: `claude -p /usage`
+//        The provider runs the Claude Code CLI (a local command: zero model
+//        tokens, $0 cost, ~4s) and the CLI fetches the usage, with its own
+//        login. The answer lands in the cache of source 3, which the provider
+//        already reads. The provider never touches credentials: no Keychain,
+//        no token, no network call of its own.
+//        It fires when YOU open the panel, with a 60s floor, and on a 300s timer
+//        that stays quiet while some passive source is fresh and has its reset
+//        time resolved. It works for every account: for an account outside
+//        ~/.claude, the CLI runs with CLAUDE_CONFIG_DIR pointing at it. See
+//        Store.maybeFetchUsage and ClaudeCLI.
 //
-//   2. Historico do app nativo do Claude (a fonte passiva boa)
+//   2. History of the native Claude app (the good passive source)
 //        ~/Library/Application Support/Claude/plan-usage-history.json
-//        O app poleia /api/organizations/<org>/usage a cada 300s por conta
-//        propria e guarda 30 dias de amostras. Ler custa zero requisicao e zero
-//        credencial. So porcentagem: nao ha resets_at, e so anda com o app
-//        aberto (maquina dormindo abre buraco na serie).
+//        The app polls /api/organizations/<org>/usage every 300s on its own and
+//        keeps 30 days of samples. Reading it costs zero requests and zero
+//        credentials. Percentages only: there is no resets_at, and it only moves
+//        while the app is open (a sleeping machine leaves gaps in the series).
 //
-//   3. Cache do proprio Claude Code (arranque instantaneo e rede de seguranca)
+//   3. Claude Code's own cache (instant start and safety net)
 //        ~/.claude.json -> cachedUsageUtilization
-//        O Claude Code guarda ali a ultima resposta crua de /api/oauth/usage,
-//        com throttle de 5 min na escrita. So e reescrito quando algum processo
-//        do Claude Code busca usage de fato -- sessao de terminal ou
-//        `claude -p /usage`, que e justamente o que a fonte 1 dispara. Trabalhar
-//        no VS Code nao atualiza esse valor sozinho: ja foi visto com 11h de
-//        idade enquanto a fonte 2 seguia fresca.
+//        Claude Code keeps the last raw /api/oauth/usage response there, with a
+//        5 min write throttle. It is only rewritten when some Claude Code
+//        process actually fetches usage -- a terminal session or
+//        `claude -p /usage`, which is exactly what source 1 triggers. Working
+//        in VS Code does not refresh this value by itself: it has been seen
+//        11h old while source 2 stayed fresh.
 //
-//   4. Disco (escrito pela statusline e pelos hooks)
-//        ~/.claude/claude-bar/usage.json        -> limites 5h/7d (ultimo recurso)
-//        ~/.claude/claude-bar/sessions/*.json   -> estado de cada sessao
-//        A statusline so roda no CLI: a invocacao dela vive dentro da TUI, entao
-//        nem a extensao do VS Code nem o app nativo a executam. Por isso ela e o
-//        ultimo fallback, nao o primeiro.
+//   4. Disk (written by the statusline and the hooks)
+//        ~/.claude/claude-bar/usage.json        -> 5h/7d limits (last resort)
+//        ~/.claude/claude-bar/sessions/*.json   -> state of each session
+//        The statusline only runs in the CLI: its invocation lives inside the
+//        TUI, so neither the VS Code extension nor the native app runs it.
+//        That is why it is the last fallback, not the first.
 //
-// O painel mostra sempre a mais fresca das quatro, com origem e idade. Os campos
-// que a vencedora nao sabe carregar (resets_at, creditos extra) sao herdados --
-// ver Store.publishUsage, que explica quando herdar seria mentira.
+// The panel always shows the freshest of the four, with its origin and age.
+// Fields the winner cannot carry (resets_at, extra credits) are inherited --
+// see Store.publishUsage, which explains when inheriting would be a lie.
 //
-// Custo e tokens saem de uma quarta fonte, independente das outras:
-//        ~/.claude/projects/**/*.jsonl -> transcripts do Claude Code
-// Cada mensagem do assistente carrega o `usage` completo e o `cwd` do projeto.
-// Leitura pura, sem rede e sem credencial; o preco e tabela fixa no codigo.
+// Cost and tokens come from another source, independent of the others:
+//        ~/.claude/projects/**/*.jsonl -> Claude Code transcripts
+// Every assistant message carries the full `usage` and the project's `cwd`.
+// Read-only, no network and no credentials; prices are a fixed table in code.
 //
-// O que ele NAO faz:
-//   - nunca le, guarda ou renova token: nao abre o Keychain e nao fala com
-//     servidor nenhum. Quem fala com a Anthropic e o Claude Code, com o login
-//     dele (e quem renova o token e ele, como sempre).
-//   - nunca escreve em ~/.claude (a unica escrita do app e a preferencia de
-//     exibicao, em ~/Library/Preferences/local.claudebar.plist). Quem escreve
-//     la, ao rodar `/usage`, e o proprio Claude Code: o cache de uso no
-//     .claude.json e uma pasta `projects/<dir>/memory` vazia para o diretorio
-//     em que a CLI roda -- fixo, entao e uma pasta so, criada uma vez.
-//   - nunca decide permissao (quem aprova e voce, no terminal)
+// What it does NOT do:
+//   - never reads, stores or refreshes a token: it does not open the Keychain
+//     and does not talk to any server. Claude Code is what talks to Anthropic,
+//     with its own login (and Claude Code refreshes the token, as always).
+//   - never writes to ~/.claude (the provider's only write is its display
+//     preferences, in its UserDefaults suite). What writes there, when running
+//     `/usage`, is Claude Code itself: the usage cache in .claude.json and an
+//     empty `projects/<dir>/memory` folder for the directory the CLI runs in
+//     -- fixed, so it is a single folder, created once.
+//   - never decides permissions (you approve, in the terminal)
 //
-// Compilar: ./build.sh   (precisa de Xcode Command Line Tools)
-// Requer macOS 13+.
+// Built by AIStatus's build.sh. Requires macOS 13+.
 
 import Foundation
 import SwiftUI
 
-// MARK: - Constantes
+// MARK: - Constants
 
 private enum K {
-    /// Nunca descer disso. `/usage` bate no mesmo endpoint que castiga polling:
-    /// ha relato de 429 em intervalos de 30s a 300s persistindo por 30+ minutos,
-    /// sem Retry-After. Rodar pela CLI nao muda o endpoint, so quem segura o token.
+    /// Never go below this. `/usage` hits the same endpoint that punishes
+    /// polling: there are reports of 429s at 30s to 300s intervals lasting 30+
+    /// minutes, with no Retry-After. Going through the CLI does not change the
+    /// endpoint, only who holds the token.
     static let apiInterval: TimeInterval = 300
-    static let apiBackoffFloor: TimeInterval = 600    // primeiro passo apos 429
-    static let apiBackoffCeiling: TimeInterval = 3600 // teto do backoff
+    static let apiBackoffFloor: TimeInterval = 600    // first step after a 429
+    static let apiBackoffCeiling: TimeInterval = 3600 // backoff ceiling
 
-    /// Teto para `claude -p /usage` responder. Normal e ~4s; um subprocesso
-    /// pendurado nao pode segurar a fila da CLI para sempre.
+    /// Deadline for `claude -p /usage` to answer. Normal is ~4s; a hung
+    /// subprocess must not hold the CLI queue forever.
     static let cliTimeout: TimeInterval = 45
 
-    /// Chave dentro do ~/.claude.json onde o Claude Code guarda a ultima
-    /// resposta de /api/oauth/usage.
+    /// Key inside ~/.claude.json where Claude Code keeps the last
+    /// /api/oauth/usage response.
     static let cacheKey = "cachedUsageUtilization"
 
     static let fileInterval: TimeInterval = 5
-    static let staleAfter: TimeInterval = 60 * 60 * 6 // sessao sem SessionEnd
-    static let dataStale: TimeInterval = 60 * 15      // dado velho -> esmaece
+    static let staleAfter: TimeInterval = 60 * 60 * 6 // session without SessionEnd
+    static let dataStale: TimeInterval = 60 * 15      // old data -> dimmed
 
-    /// Piso entre dois refreshes disparados por abrir o painel. Clique e ritmo
-    /// humano, entao 60s aqui nao chega perto do polling que provoca 429 -- mas
-    /// impede que abrir e fechar o painel em sequencia vire uma rajada.
+    /// Floor between two refreshes triggered by opening the panel. Clicks are
+    /// human paced, so 60s here is nowhere near the polling that causes 429s --
+    /// but it keeps opening and closing the panel in a row from becoming a burst.
     static let panelRefreshFloor: TimeInterval = 60
 
-    /// Ate quando o historico do app nativo conta como fonte viva. Ele amostra a
-    /// cada 300s; a folga cobre o jitter sem deixar o poller dormir alem de um
-    /// ciclo perdido.
+    /// How long the native app's history counts as a live source. It samples
+    /// every 300s; the slack covers jitter without letting the poller sleep
+    /// past one missed cycle.
     static let passiveFresh: TimeInterval = 420
 }
 
-// MARK: - Modelo
+// MARK: - Model
 
 enum SessionState: String {
     case waiting, working, done, idle
 
-    /// Menor numero = maior prioridade na menu bar.
+    /// Lower number = higher priority in the menu bar.
     var priority: Int {
         switch self {
         case .waiting: return 0
@@ -130,17 +131,17 @@ enum SessionState: String {
         }
     }
 
-    /// Paleta do icone da menu bar -- deliberadamente mais pobre que a do painel.
+    /// Menu bar icon palette -- deliberately poorer than the panel's.
     ///
-    /// O fundo aqui e o wallpaper, nao uma superficie controlada: nenhum tom
-    /// saturado sobrevive a um papel de parede de cor parecida (azul sobre azul
-    /// some). `labelColor` e a unica cor com contraste garantido, porque o
-    /// proprio macOS a inverte conforme o que esta atras da barra.
+    /// The background here is the wallpaper, not a controlled surface: no
+    /// saturated tone survives a wallpaper of a similar color (blue on blue
+    /// disappears). `labelColor` is the only color with guaranteed contrast,
+    /// because macOS itself inverts it according to what is behind the bar.
     ///
-    /// Por isso a cor so e gasta nos dois estados que sao *evento* -- alguem
-    /// travado esperando voce, e um turno que acabou de terminar. `working` nao
-    /// precisa dela: o robo esta se mexendo, e movimento chama mais atencao que
-    /// matiz. `idle` nao tem o que sinalizar.
+    /// So color is only spent on the two states that are *events* -- someone
+    /// stuck waiting for you, and a turn that just finished. `working` does not
+    /// need it: the robot is moving, and motion draws more attention than hue.
+    /// `idle` has nothing to signal.
     var barTint: NSColor {
         switch self {
         case .waiting: return .systemOrange
@@ -151,49 +152,50 @@ enum SessionState: String {
 }
 
 extension NSColor {
-    /// Vermelho da porcentagem na menu bar.
+    /// Red of the percentage in the menu bar.
     ///
-    /// `systemRed` e um vermelho de superficie controlada. Em 12pt sobre
-    /// wallpaper ele falha: o fundo tipico da barra e escuro e azulado, vizinho
-    /// do vermelho em luminancia, e o numero vira um borrao escuro em vez de
-    /// alerta -- justamente no estado que mais precisa ser lido.
+    /// `systemRed` is a red for controlled surfaces. At 12pt over a wallpaper
+    /// it fails: the typical bar background is dark and bluish, close to red
+    /// in luminance, and the number becomes a dark smudge instead of an alert
+    /// -- precisely in the state that most needs to be read.
     ///
-    /// A matiz continua a mesma; o que muda e a luminancia, e ela muda de lado
-    /// conforme a aparencia: coral no escuro, onde o numero precisa ser mais
-    /// claro que o fundo, e carmim no claro, onde precisa ser mais escuro que
-    /// ele. Resolvido por `dynamicProvider` porque o desenho do icone acontece
-    /// sob a aparencia da menu bar, nao a da app.
+    /// The hue stays the same; what changes is luminance, and it flips sides
+    /// with the appearance: coral in dark mode, where the number must be
+    /// lighter than the background, and crimson in light mode, where it must be
+    /// darker. Resolved by `dynamicProvider` because the icon is drawn under
+    /// the menu bar's appearance, not the app's.
     static let barCritical = NSColor(name: "barCritical") { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 1.00, green: 0.45, blue: 0.39, alpha: 1)
             : NSColor(srgbRed: 0.72, green: 0.08, blue: 0.05, alpha: 1)
     }
 
-    /// Fundo da etiqueta de limite critico.
+    /// Background of the critical-limit badge.
     ///
-    /// Pode ser saturada justamente por ser fundo: quem precisa de contraste
-    /// contra o wallpaper e a etiqueta inteira, que e um bloco solido, e o texto
-    /// branco por cima so precisa de contraste contra ela. E o que resolve o
-    /// problema que `barCritical` so ameniza -- vermelho de texto continua
-    /// dependendo de sorte com o papel de parede, e em corpo pequeno (as duas
-    /// linhas do modo "ambas", 8,5pt) a sorte piora.
+    /// It can be saturated precisely because it is a background: what needs
+    /// contrast against the wallpaper is the whole badge, a solid block, and
+    /// the white text on top only needs contrast against it. This solves the
+    /// problem `barCritical` only softens -- red text still depends on luck
+    /// with the wallpaper, and at small sizes (the two lines of the "both"
+    /// mode, 8.5pt) the luck gets worse.
     static let barBadge = NSColor(name: "barBadge") { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 0.86, green: 0.21, blue: 0.17, alpha: 1)
             : NSColor(srgbRed: 0.76, green: 0.11, blue: 0.09, alpha: 1)
     }
 
-    /// Porcentagem com dado velho (ver `Usage.isStale`).
+    /// Percentage with old data (see `Usage.isStale`).
     ///
-    /// `secondaryLabelColor` e o gesto obvio e o errado aqui: ele esmaece por
-    /// alpha, e o que fica atras do numero na menu bar e o wallpaper, nao uma
-    /// superficie controlada. Sobre um fundo de luminancia parecida o composto
-    /// simplesmente some -- medido com wallpaper azul medio, o "0%" ficou
-    /// ilegivel enquanto os vizinhos da barra continuavam nitidos.
+    /// `secondaryLabelColor` is the obvious move and the wrong one here: it
+    /// dims through alpha, and what sits behind the number in the menu bar is
+    /// the wallpaper, not a controlled surface. Over a background of similar
+    /// luminance the composite simply vanishes -- measured with a mid-blue
+    /// wallpaper, "0%" became unreadable while its neighbors in the bar stayed
+    /// sharp.
     ///
-    /// Entao o esmaecido e feito com cor opaca: o numero fica visivelmente mais
-    /// apagado que `labelColor` sem deixar o fundo atravessar. Como em
-    /// `barCritical`, de que lado ele apaga depende da aparencia da barra.
+    /// So the dimming uses an opaque color: the number is visibly fainter than
+    /// `labelColor` without letting the background through. As with
+    /// `barCritical`, which way it fades depends on the bar's appearance.
     static let barStale = NSColor(name: "barStale") { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(white: 0.74, alpha: 1)
@@ -212,7 +214,7 @@ enum Severity: String {
         }
     }
 
-    /// Usado quando a API nao manda severity (ou o dado veio do disco).
+    /// Used when the API sends no severity (or the data came from disk).
     static func fromPct(_ pct: Double) -> Severity {
         if pct >= 85 { return .critical }
         if pct >= 60 { return .warning }
@@ -228,23 +230,25 @@ struct Session: Identifiable {
     let model: String
     let contextPct: Int?
     let updatedAt: Date
-    /// Primeira mensagem do usuario -- a identidade da conversa. Nil enquanto o
-    /// transcript nao foi lido, ou quando ela e so imagem/anexo.
+    /// The user's first message -- the conversation's identity. Nil while the
+    /// transcript has not been read, or when it is only an image/attachment.
     var title: String?
-    /// Diretorio da sessao. E o que o clique abre, e o que casa a sessao com a
-    /// janela do editor.
+    /// The session's directory. It is what a click opens, and what matches the
+    /// session with the editor window.
     let cwd: String
-    /// De qual conta e esta sessao. Nao vem do arquivo: vem do config dir onde o
-    /// arquivo estava, que e a unica coisa que os scripts nao teriam como errar.
+    /// Which account this session belongs to. It does not come from the file:
+    /// it comes from the config dir the file was in, the one thing the scripts
+    /// could not get wrong.
     let accountID: String
     let accountTag: String
-    /// Config dir da conta. O lock da janela do editor mora em `<config dir>/ide`,
-    /// e cada conta escreve no seu -- procurar no dir errado acharia a janela de
-    /// outra sessao.
+    /// The account's config dir. The editor window lock lives in
+    /// `<config dir>/ide`, and each account writes to its own -- looking in the
+    /// wrong dir would find another session's window.
     let configDir: URL
 
-    /// O que aparece em destaque na linha. A conversa manda; a pasta e o
-    /// fallback, porque duas sessoes na mesma pasta ficariam identicas.
+    /// What is shown prominently in the row. The conversation wins; the folder
+    /// is the fallback, because two sessions in the same folder would look
+    /// identical.
     var headline: String { title ?? project }
 }
 
@@ -252,23 +256,24 @@ struct Limit {
     var pct: Double
     var resetsAt: Date?
     var severity: Severity
-    /// `resetsAt` foi deduzido do historico, nao lido de um campo. Vale um "~"
-    /// na tela: a margem e de minutos (ver PlanHistory.inferReset), o suficiente
-    /// para "faltam 2h" e de menos para "faltam 12min".
+    /// `resetsAt` was inferred from history, not read from a field. It earns a
+    /// "~" on screen: the margin is minutes (see PlanHistory.inferReset), enough
+    /// for "2h left" and too little for "12min left".
     var resetsAtIsEstimate = false
 
-    /// A janela virou depois que o snapshot foi tirado: a porcentagem nao vale
-    /// mais. Melhor dizer "reiniciou" que repetir um 85% que ja nao existe.
+    /// The window rolled over after the snapshot was taken: the percentage no
+    /// longer holds. Better to say "reset" than to repeat an 85% that is gone.
     ///
-    /// Estimativa nao derruba porcentagem: errar dez minutos para menos apagaria
-    /// da barra um numero que ainda vale. Quem estima so adianta o countdown.
+    /// An estimate does not drop the percentage: being ten minutes early would
+    /// erase from the bar a number that still holds. An estimate only moves the
+    /// countdown forward.
     var rolledOver: Bool {
         guard let r = resetsAt, !resetsAtIsEstimate else { return false }
         return r <= Date()
     }
 }
 
-/// Creditos extra (cobrados) usados depois de estourar o limite do plano.
+/// Extra (paid) credits used after exceeding the plan's limit.
 struct ExtraUsage {
     var pct: Double
     var used: Double
@@ -284,15 +289,16 @@ enum DataSource: String {
     var label: String {
         switch self {
         case .cache:       return "Claude Code"
-        case .planHistory: return "app do Claude"
+        case .planHistory: return "Claude app"
         case .statusline:  return "statusline"
-        case .none:        return "sem dado"
+        case .none:        return "no data"
         }
     }
 
-    /// Se a fonte transporta o bloco de creditos extra. Distinguir "nao tem o
-    /// campo no formato" de "tem o campo e veio vazio" e o que impede herdar um
-    /// extra_usage que a API ja parou de mandar porque ele foi desativado.
+    /// Whether the source carries the extra-credits block. Telling "the format
+    /// has no such field" from "the field is there and came empty" is what
+    /// keeps us from inheriting an extra_usage the API stopped sending because
+    /// it was turned off.
     var carriesExtra: Bool { self == .cache }
 }
 
@@ -309,9 +315,9 @@ struct Usage {
     }
 }
 
-/// Por que o uso daquela conta nao esta sendo atualizado agora. Vira texto no
-/// painel -- um app que silenciosamente para de atualizar e pior que um que
-/// explica o porque.
+/// Why that account's usage is not being refreshed right now. Becomes text in
+/// the panel -- an app that silently stops refreshing is worse than one that
+/// explains why.
 enum UsageStatus {
     case ok
     case cliNotFound
@@ -323,13 +329,13 @@ enum UsageStatus {
         switch self {
         case .ok: return nil
         case .cliNotFound:
-            return "Claude Code (claude) não encontrado — mostrando o que já está em disco."
+            return "Claude Code (claude) not found — showing what is already on disk."
         case .signedOut:
-            return "Conta sem login no Claude Code — mostrando o último dado salvo."
+            return "Account not signed in to Claude Code — showing the last saved data."
         case .rateLimited(let until):
             let m = max(1, Int(until.timeIntervalSinceNow / 60))
-            return "Limite de consultas (429) — nova tentativa em ~\(m)min."
-        case .failed(let why): return "Não deu para atualizar o uso: \(why)"
+            return "Request limit (429) — retrying in ~\(m)min."
+        case .failed(let why): return "Could not refresh usage: \(why)"
         }
     }
 
@@ -342,14 +348,14 @@ enum UsageStatus {
 // MARK: - Parsing
 
 private enum Parse {
-    /// `resets_at` chega em dois formatos: epoch em segundos (statusline) e
-    /// string ISO-8601 com microssegundos (API, ex. "2026-07-30T14:30:00.380291+00:00").
+    /// `resets_at` comes in two formats: epoch seconds (statusline) and an
+    /// ISO-8601 string with microseconds (API, e.g. "2026-07-30T14:30:00.380291+00:00").
     static func date(_ any: Any?) -> Date? {
         if let n = any as? Double, n > 0 { return Date(timeIntervalSince1970: n) }
         guard var s = any as? String, !s.isEmpty else { return nil }
 
-        // ISO8601DateFormatter e exigente com fracao de segundo de 6 digitos.
-        // Precisao sub-segundo nao importa para um countdown, entao remove.
+        // ISO8601DateFormatter is picky about 6-digit fractional seconds.
+        // Sub-second precision does not matter for a countdown, so drop it.
         if let dot = s.firstIndex(of: ".") {
             let tail = s[s.index(after: dot)...]
             if let tz = tail.firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {
@@ -365,44 +371,46 @@ private enum Parse {
         return f.date(from: s)
     }
 
-    /// `utilization` da API e 0-100 (confirmado empiricamente: five_hour 100.0,
-    /// seven_day 38.0). Nao normalizar: multiplicar um 0.5% legitimo por 100
-    /// seria pior que o problema que a "defesa" resolveria.
+    /// The API's `utilization` is 0-100 (confirmed empirically: five_hour 100.0,
+    /// seven_day 38.0). Do not normalize: multiplying a legitimate 0.5% by 100
+    /// would be worse than the problem the "defense" would solve.
     static func pct(_ any: Any?) -> Double? {
         guard let n = any as? Double, n.isFinite else { return nil }
         return min(max(n, 0), 100)
     }
 }
 
-// MARK: - Contas
+// MARK: - Accounts
 
-/// Uma conta do Claude Code nesta maquina.
+/// A Claude Code account on this machine.
 ///
-/// O Claude Code separa conta por **config dir**: a padrao usa `~/.claude`, com
-/// o `~/.claude.json` ao lado (fora dela); qualquer outra vive inteira dentro do
-/// `CLAUDE_CONFIG_DIR` apontado -- o `.claude.json` dela, `projects/`, `ide/` e o
-/// `claude-bar/` que os scripts escrevem. E o que faz duas contas caberem neste
-/// app sem nenhuma heuristica: a conta de um dado e o diretorio de onde ele veio,
-/// nunca um palpite sobre qual sessao o produziu.
+/// Claude Code separates accounts by **config dir**: the default one uses
+/// `~/.claude`, with `~/.claude.json` next to it (outside it); any other lives
+/// entirely inside the `CLAUDE_CONFIG_DIR` it points to -- its `.claude.json`,
+/// `projects/`, `ide/` and the `claude-bar/` the scripts write. That is what
+/// lets two accounts fit in this provider without any heuristics: the account
+/// of a piece of data is the directory it came from, never a guess about which
+/// session produced it.
 struct Account: Identifiable, Equatable {
-    /// `accountUuid` do `oauthAccount`. Sem login feito naquele config dir nao ha
-    /// uuid, e o caminho serve de identidade: nao colide com uuid nenhum e a
-    /// conta continua aparecendo, porque sessao e custo dela ja estao em disco.
+    /// `accountUuid` from `oauthAccount`. With no login in that config dir there
+    /// is no uuid, and the path serves as identity: it collides with no uuid and
+    /// the account keeps showing, because its sessions and cost are already on
+    /// disk.
     let id: String
 
-    /// A letra que aparece no painel e na menu bar. "P" e sempre a conta padrao
-    /// -- a que este app ja rastreava quando so existia uma.
+    /// The letter shown in the panel and the menu bar. "P" is always the default
+    /// (primary) account -- the one this provider tracked when there was only one.
     let tag: String
 
-    /// Nome exibido: o apelido que o dono da maquina deu, ou o e-mail.
+    /// Display name: the nickname the machine's owner gave it, or the e-mail.
     let name: String
 
-    /// E-mail da conta (ou o nome do diretorio, sem login). Vai so no tooltip:
-    /// o painel mostra o nome, nunca o e-mail impresso.
+    /// The account's e-mail (or the directory name, without a login). Only goes
+    /// in the tooltip: the panel shows the name, never the e-mail printed out.
     let email: String
 
-    /// `organizationUuid`. E por ele que as amostras do historico do app nativo,
-    /// carimbadas por org, encontram a conta certa.
+    /// `organizationUuid`. It is how the native app's history samples, stamped
+    /// per org, find the right account.
     let org: String?
 
     let configDir: URL
@@ -418,15 +426,15 @@ struct Account: Identifiable, Equatable {
 enum Accounts {
     private static let home = FileManager.default.homeDirectoryForCurrentUser
 
-    /// Conta + snapshot do `.claude.json` de cada config dir, com um **unico**
-    /// parse por arquivo: o mesmo JSON carrega a identidade da conta e o
-    /// `cachedUsageUtilization`, e sao ~60KB que o Claude Code reescreve o tempo
-    /// todo -- parsear duas vezes por tick seria pagar dobrado pelo mesmo byte.
-    /// `tags` e `names` sao os apelidos que o dono da maquina deu, por id da
-    /// conta (ver Settings.setName). Chegam como parametro em vez de saírem do
-    /// Settings aqui dentro porque esta varredura roda na fila de IO, e ler
-    /// estado observavel fora da main e o tipo de atalho que so quebra em
-    /// producao.
+    /// Account + snapshot of each config dir's `.claude.json`, with a **single**
+    /// parse per file: the same JSON carries the account identity and the
+    /// `cachedUsageUtilization`, and it is ~60KB that Claude Code rewrites all
+    /// the time -- parsing twice per tick would pay double for the same bytes.
+    /// `tags` and `names` are the nicknames the machine's owner gave, by account
+    /// id (see Settings.setName). They come in as parameters instead of being
+    /// read from Settings here because this scan runs on the IO queue, and
+    /// reading observable state off the main thread is the kind of shortcut
+    /// that only breaks in production.
     static func scan(tags: [String: String] = [:],
                      names: [String: String] = [:]) -> [(account: Account, snapshot: ClaudeConfig.Snapshot)] {
         var out: [(account: Account, snapshot: ClaudeConfig.Snapshot)] = []
@@ -435,16 +443,16 @@ enum Accounts {
 
         for (index, dir) in configDirs().enumerated() {
             let isDefault = index == 0
-            // A unica assimetria do formato: a conta padrao guarda o .claude.json
-            // ao lado do config dir, nao dentro dele.
+            // The format's only asymmetry: the default account keeps .claude.json
+            // next to the config dir, not inside it.
             let json = isDefault ? home.appendingPathComponent(".claude.json")
                                  : dir.appendingPathComponent(".claude.json")
             let snapshot = ClaudeConfig.read(at: json)
 
-            // O uuid e a identidade preferida porque sobrevive a mover o config
-            // dir de lugar. A mesma conta logada em dois config dirs repetiria o
-            // uuid, e duas entradas com o mesmo id embaralhariam fontes, custo e
-            // apelidos -- nesse caso o caminho desempata.
+            // The uuid is the preferred identity because it survives moving the
+            // config dir. The same account signed in to two config dirs would
+            // repeat the uuid, and two entries with the same id would mix up
+            // sources, cost and nicknames -- in that case the path breaks the tie.
             var id = snapshot.identity?.uuid ?? dir.path
             if !used.insert(id).inserted { id = dir.path; used.insert(id) }
 
@@ -469,18 +477,18 @@ enum Accounts {
         return out
     }
 
-    /// Os config dirs, a padrao sempre primeiro.
+    /// The config dirs, the default one always first.
     ///
-    /// `CLAUDE_CONFIG_DIR` aceita qualquer caminho, mas o app nao tem como ler o
-    /// ambiente de um shell que ele nao abriu -- entao a busca e por convencao:
-    /// irmaos de `~/.claude` que comecem com `.claude-` e tenham um `.claude.json`
-    /// dentro. E o formato que se usa na pratica (`~/.claude-empresa`), e o custo
-    /// de errar e assimetrico: um config dir fora do $HOME simplesmente nao
-    /// aparece no painel, enquanto adivinhar mais do que isso poria numero de uma
-    /// conta debaixo do nome de outra.
+    /// `CLAUDE_CONFIG_DIR` accepts any path, but the app has no way to read the
+    /// environment of a shell it did not open -- so the search is by convention:
+    /// siblings of `~/.claude` that start with `.claude-` and have a
+    /// `.claude.json` inside. That is the layout used in practice
+    /// (`~/.claude-work`), and the cost of being wrong is asymmetric: a config
+    /// dir outside $HOME simply does not show in the panel, while guessing more
+    /// than that would put one account's numbers under another's name.
     ///
-    /// Uma copia de backup com `.claude.json` dentro entraria na lista -- e por
-    /// isso que cada cartao mostra o email da conta, e nao so a letra.
+    /// A backup copy with a `.claude.json` inside would join the list -- which
+    /// is why each card shows the account's e-mail, not just the letter.
     private static func configDirs() -> [URL] {
         let fm = FileManager.default
         var dirs = [home.appendingPathComponent(".claude")]
@@ -499,17 +507,17 @@ enum Accounts {
     }
 }
 
-// MARK: - Cache do Claude Code (<config dir>/.claude.json)
+// MARK: - Claude Code cache (<config dir>/.claude.json)
 
-/// Quem e a conta daquele config dir. Sai do bloco `oauthAccount`, que o Claude
-/// Code mantem atualizado a cada refresh de perfil.
+/// Who the account of that config dir is. Comes from the `oauthAccount` block,
+/// which Claude Code keeps up to date on every profile refresh.
 struct AccountIdentity {
     let uuid: String
     let email: String
     let org: String?
 }
 
-/// O `.claude.json` de uma conta, lido de uma vez so.
+/// An account's `.claude.json`, read in one go.
 enum ClaudeConfig {
 
     struct Snapshot {
@@ -517,12 +525,12 @@ enum ClaudeConfig {
         var usage: UsageCache.Result = .noFile
     }
 
-    /// Le identidade e `cachedUsageUtilization` do `.claude.json`.
+    /// Reads identity and `cachedUsageUtilization` from `.claude.json`.
     ///
-    /// O arquivo tem ~60KB e e reescrito com frequencia pelo proprio Claude Code.
-    /// Ler e parsear a cada tick e barato, mas TEM que ser fora da main thread e
-    /// TEM que tolerar falha: pegar uma escrita pela metade devolve `.unreadable`,
-    /// e quem chama mantem o ultimo valor bom em vez de piscar "sem dado".
+    /// The file is ~60KB and Claude Code rewrites it often. Reading and parsing
+    /// it every tick is cheap, but it MUST happen off the main thread and it
+    /// MUST tolerate failure: catching a half-done write returns `.unreadable`,
+    /// and the caller keeps the last good value instead of flashing "no data".
     static func read(at url: URL) -> Snapshot {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return Snapshot(identity: nil, usage: .noFile)
@@ -554,7 +562,7 @@ enum UsageCache {
         case unreadable
     }
 
-    /// Extrai `cachedUsageUtilization` de um `.claude.json` ja parseado.
+    /// Extracts `cachedUsageUtilization` from an already parsed `.claude.json`.
     static func read(_ root: [String: Any]) -> Result {
         guard let cache = root[K.cacheKey] as? [String: Any],
               let util = cache["utilization"] as? [String: Any]
@@ -562,8 +570,8 @@ enum UsageCache {
 
         var u = decode(util)
         u.source = .cache
-        // fetchedAtMs e quando o Claude Code buscou da API -- nao quando o arquivo
-        // foi tocado. E esse o carimbo honesto para a idade mostrada no painel.
+        // fetchedAtMs is when Claude Code fetched from the API -- not when the
+        // file was touched. That is the honest stamp for the age shown in the panel.
         if let ms = cache["fetchedAtMs"] as? Double, ms > 0 {
             u.at = Date(timeIntervalSince1970: ms > 1e12 ? ms / 1000 : ms)
         } else {
@@ -573,11 +581,11 @@ enum UsageCache {
         return .success(u)
     }
 
-    /// Monta o Usage a partir do bloco `utilization` -- que e a resposta crua de
-    /// /api/oauth/usage. Serve para as duas fontes justamente por isso: o que o
-    /// Claude Code guarda em disco e byte a byte o que a API devolve.
-    /// Os objetos `five_hour` / `seven_day` sao a fonte estavel; `limits[]` so
-    /// enriquece com severity quando existe.
+    /// Builds the Usage from the `utilization` block -- which is the raw
+    /// /api/oauth/usage response. That is exactly why it serves both sources:
+    /// what Claude Code keeps on disk is byte for byte what the API returns.
+    /// The `five_hour` / `seven_day` objects are the stable source; `limits[]`
+    /// only adds severity when it exists.
     static func decode(_ obj: [String: Any]) -> Usage {
         var u = Usage()
 
@@ -594,8 +602,8 @@ enum UsageCache {
                                severity: severities["weekly"] ?? .fromPct(p))
         }
 
-        // extra_usage: creditos cobrados apos estourar o plano. used_credits e
-        // monthly_limit vem em unidade minima da moeda (decimal_places diz quanto dividir).
+        // extra_usage: credits charged after exceeding the plan. used_credits and
+        // monthly_limit come in the currency's minor unit (decimal_places says how much to divide).
         if let e = obj["extra_usage"] as? [String: Any],
            (e["is_enabled"] as? Bool) == true,
            let p = Parse.pct(e["utilization"]) {
@@ -629,52 +637,54 @@ enum UsageCache {
     }
 }
 
-// MARK: - Historico do app nativo (~/Library/Application Support/Claude)
+// MARK: - Native app history (~/Library/Application Support/Claude)
 
-/// O app do Claude poleia `/api/organizations/<org>/usage` sozinho a cada 300s e
-/// grava cada amostra num historico de 30 dias. Ler esse arquivo custa zero
-/// requisicao e zero credencial: o trabalho ja foi feito por quem tinha que
-/// fazer.
+/// The Claude app polls `/api/organizations/<org>/usage` by itself every 300s
+/// and records each sample in a 30-day history. Reading that file costs zero
+/// requests and zero credentials: the work was already done by whoever had to
+/// do it.
 ///
-/// Duas limitacoes, ambas de formato e nao de bug:
-///   - so porcentagem. Nao ha `resets_at` -- quem publica herda a agenda de
-///     outro snapshot, e na falta dela deduz a da janela de 5h da propria serie
-///     (ver inferReset).
-///   - so anda com o app aberto. Fechado, ou maquina dormindo, a ultima amostra
-///     envelhece e perde para as outras fontes na comparacao por carimbo.
+/// Two limitations, both of format and not bugs:
+///   - percentages only. There is no `resets_at` -- the publisher inherits the
+///     schedule from another snapshot, and without one it infers the 5h
+///     window's from the series itself (see inferReset).
+///   - it only moves while the app is open. Closed, or with the machine
+///     asleep, the last sample ages and loses to the other sources when
+///     compared by stamp.
 private enum PlanHistory {
 
-    /// Chaves do formato v2. `so`/`sn` sao limites por modelo, que so aparecem em
-    /// conta que os tenha; `xu` e a porcentagem de creditos extra, sem o
-    /// suficiente (usado, teto, moeda) para montar um ExtraUsage honesto.
+    /// v2 format keys. `so`/`sn` are per-model limits, which only show up on
+    /// accounts that have them; `xu` is the extra-credits percentage, without
+    /// enough (used, cap, currency) to build an honest ExtraUsage.
     private static let fiveHourKey = "fh"
     private static let sevenDayKey = "sd"
 
-    /// Duracao da janela curta. Nao sai do arquivo -- e a regra do plano.
+    /// Length of the short window. Not from the file -- it is the plan's rule.
     private static let window: TimeInterval = 5 * 3600
 
-    /// Buraco na serie que invalida a deducao. O app amostra a cada 300s; um vao
-    /// maior que este significa app fechado ou maquina dormindo, e ai uma janela
-    /// pode ter virado inteira sem ninguem ver -- inclusive a que estamos
-    /// tentando datar.
+    /// A gap in the series that invalidates the inference. The app samples
+    /// every 300s; a gap larger than this means the app was closed or the
+    /// machine asleep, and then a whole window may have rolled over unseen --
+    /// including the one we are trying to date.
     private static let maxGap: TimeInterval = 30 * 60
 
-    /// Uma serie por organizacao, mais a serie sem carimbo.
+    /// One series per organization, plus the unstamped series.
     struct Series {
         var byOrg: [String: Usage] = [:]
-        /// Serie inteira, e so quando **nenhuma** amostra traz `org` -- formato
-        /// antigo, de quando o app nativo nao carimbava. Vale so para a conta
-        /// padrao: numa maquina de uma conta so nao ha ambiguidade nenhuma, e
-        /// numa de duas o arquivo ja vem carimbado.
+        /// The whole series, and only when **no** sample carries `org` -- old
+        /// format, from when the native app did not stamp. Only valid for the
+        /// default account: on a single-account machine there is no ambiguity
+        /// at all, and on a two-account one the file already comes stamped.
         var legacy: Usage?
     }
 
-    /// Le o arquivo uma vez e separa as amostras por organizacao.
+    /// Reads the file once and splits the samples by organization.
     ///
-    /// O filtro por org nao e zelo: o app nativo poleia a conta em que *ele* esta
-    /// logado, e cada amostra diz de qual org ela e. Sem separar, a serie de uma
-    /// conta apareceria debaixo do nome da outra -- e numero errado com cara de
-    /// fresco e o pior estado possivel deste painel, pior que ficar sem fonte.
+    /// The org filter is not fussiness: the native app polls the account *it*
+    /// is signed in to, and each sample says which org it belongs to. Without
+    /// splitting, one account's series would show under the other's name -- and
+    /// a wrong number that looks fresh is the worst possible state of this
+    /// panel, worse than having no source.
     static func read(at url: URL) -> Series {
         guard let data = try? Data(contentsOf: url),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -700,15 +710,16 @@ private enum PlanHistory {
         return series
     }
 
-    /// Monta o Usage de uma serie ja separada por conta.
+    /// Builds the Usage of a series already split by account.
     private static func usage(from samples: [[String: Any]]) -> Usage {
-        // Ordenado, e nao max(by:): na pratica o arquivo e cronologico, mas nada
-        // no formato promete isso -- uma amostra fora de ordem mostraria numero
-        // velho como se fosse o atual, e quebraria a leitura da serie abaixo.
+        // Sorted, not max(by:): in practice the file is chronological, but
+        // nothing in the format promises that -- an out-of-order sample would
+        // show an old number as the current one, and break the series reading
+        // below.
         let ordered = samples.sorted { stamp($0) < stamp($1) }
         guard let newest = ordered.last else { return Usage() }
 
-        // v2 aninha as porcentagens em `u`; v1 deixa na raiz da amostra.
+        // v2 nests the percentages in `u`; v1 leaves them at the sample's root.
         let vals = (newest["u"] as? [String: Any]) ?? newest
 
         var u = Usage()
@@ -720,70 +731,71 @@ private enum PlanHistory {
                                resetsAtIsEstimate: guess != nil)
         }
         if let p = Parse.pct(vals[sevenDayKey]) {
-            // A janela de 7 dias fica de fora de proposito: ela quase nunca
-            // zera nesta serie, e sem uma borda observada a mesma conta viraria
-            // extrapolacao de dias a partir de nada.
+            // The 7-day window is left out on purpose: it almost never resets
+            // in this series, and without an observed edge the same math would
+            // become an extrapolation of days out of nothing.
             u.sevenDay = Limit(pct: p, resetsAt: nil, severity: .fromPct(p))
         }
-        // Sem nenhum dos dois o carimbo sozinho nao vale nada -- e venceria a
-        // comparacao por frescor sem ter numero para mostrar.
+        // Without either of them the stamp alone is worth nothing -- and it
+        // would win the freshness comparison with no number to show.
         guard u.fiveHour != nil || u.sevenDay != nil else { return Usage() }
         return u
     }
 
-    /// Deduz o fim da janela de 5h a partir da propria serie.
+    /// Infers the end of the 5h window from the series itself.
     ///
-    /// A janela nao corre em grade fixa: ela ancora no **primeiro uso** depois de
-    /// zerar e morre 5h depois. Isso e visivel aqui -- a corrida atual de
-    /// amostras com uso > 0 comeca justamente naquele primeiro uso, entao o
-    /// reset e o inicio da corrida mais 5h.
+    /// The window does not run on a fixed grid: it anchors on the **first use**
+    /// after a reset and dies 5h later. That is visible here -- the current run
+    /// of samples with usage > 0 starts exactly at that first use, so the reset
+    /// is the start of the run plus 5h.
     ///
-    /// Medido contra os 8 ultimos resets desta serie e contra o
-    /// `five_hour_resets_at` que a statusline gravou em 31/07: erro de -10 a
-    /// +2 min, mediana -7. O sinal e sistematico e tem causa conhecida -- com
-    /// amostragem de 300s o primeiro uso cai em algum ponto *antes* da amostra
-    /// que o revela, entao a estimativa adianta. Adiantar e o lado certo de
-    /// errar: o countdown vence antes da janela, nunca depois.
+    /// Measured against the last 8 resets of this series and against the
+    /// `five_hour_resets_at` the statusline recorded on 07/31: an error of -10
+    /// to +2 min, median -7. The sign is systematic and has a known cause --
+    /// with 300s sampling the first use falls somewhere *before* the sample
+    /// that reveals it, so the estimate runs early. Early is the right side to
+    /// err on: the countdown expires before the window, never after.
     ///
-    /// Devolve nil em vez de chutar quando a serie nao sustenta a conta.
+    /// Returns nil instead of guessing when the series does not support the math.
     private static func inferReset(_ ordered: [[String: Any]]) -> Date? {
         guard let last = ordered.last, (pct(last) ?? 0) > 0 else { return nil }
 
-        // Anda para tras enquanto houver uso, ate achar a amostra zerada que
-        // antecede a corrida. Amostra sem `fh` nao e zero: e ausencia de dado, e
-        // seguir por cima dela dataria a janela errada.
+        // Walk backwards while there is usage, until the zero sample that
+        // precedes the run. A sample without `fh` is not zero: it is missing
+        // data, and stepping over it would date the wrong window.
         var i = ordered.count - 1
         while i >= 0 {
             guard let v = pct(ordered[i]) else { return nil }
             if v == 0 { break }
             i -= 1
         }
-        // A corrida encosta no comeco do arquivo: o inicio real ficou fora da
-        // janela de 30 dias que o app guarda, e nao ha o que datar.
+        // The run touches the start of the file: the real start fell outside
+        // the 30-day window the app keeps, and there is nothing to date.
         guard i >= 0, i + 1 < ordered.count else { return nil }
 
         let start = Date(timeIntervalSince1970: stamp(ordered[i + 1]) / 1000)
 
-        // Serie continua do inicio da corrida ate agora, senao a corrida pode
-        // estar costurando duas janelas com o app fechado no meio.
+        // The series must be continuous from the start of the run until now,
+        // otherwise the run may be stitching two windows with the app closed
+        // in between.
         for j in i..<(ordered.count - 1) {
             let gap = (stamp(ordered[j + 1]) - stamp(ordered[j])) / 1000
             guard gap <= maxGap else { return nil }
         }
 
         let reset = start.addingTimeInterval(window)
-        // Ja passou da hora e a serie nao mostrou o zero: quem esta velha e a
-        // ultima amostra, nao a janela. Sem data e melhor que data vencida.
+        // Past due and the series did not show the zero: what is old is the
+        // last sample, not the window. No date beats an expired date.
         guard reset > Date() else { return nil }
         return reset
     }
 
-    /// Porcentagem da janela de 5h de uma amostra, nos dois formatos.
+    /// A sample's 5h-window percentage, in both formats.
     private static func pct(_ sample: [String: Any]) -> Double? {
         Parse.pct(((sample["u"] as? [String: Any]) ?? sample)[fiveHourKey])
     }
 
-    /// Epoch em milissegundos.
+    /// Epoch in milliseconds.
     private static func stamp(_ sample: [String: Any]) -> Double {
         (sample["t"] as? Double) ?? 0
     }
@@ -791,18 +803,19 @@ private enum PlanHistory {
 
 // MARK: - Claude Code CLI (`claude -p /usage`)
 
-/// Pede ao proprio Claude Code o uso do plano, sem nunca tocar em credencial.
+/// Asks Claude Code itself for the plan usage, without ever touching credentials.
 ///
-/// `/usage` e um comando local da CLI: nao chama modelo (custo $0, zero token) e
-/// quem fala com a Anthropic e o Claude Code, com o login que ele ja tem -- e e
-/// ele quem renova o token, como sempre. A resposta estruturada (porcentagem e
-/// `resets_at` das janelas) e gravada pelo Claude Code no `cachedUsageUtilization`
-/// do `.claude.json` daquela conta, que o app ja le como fonte 3. Por isso o
-/// resultado aqui e so "deu certo ou por que nao": o numero vem do cache.
+/// `/usage` is a local CLI command: it does not call a model ($0 cost, zero
+/// tokens) and Claude Code is what talks to Anthropic, with the login it
+/// already has -- and it is Claude Code that refreshes the token, as always.
+/// The structured answer (percentage and `resets_at` of the windows) is written
+/// by Claude Code to that account's `.claude.json` `cachedUsageUtilization`,
+/// which the provider already reads as source 3. That is why the result here is
+/// only "it worked, or why not": the number comes from the cache.
 ///
-/// Conta fora de ~/.claude: a CLI roda com CLAUDE_CONFIG_DIR apontado para o
-/// config dir dela, e e o login daquela conta que responde. Era a lacuna da
-/// versao com token, que so cobria a conta padrao.
+/// Account outside ~/.claude: the CLI runs with CLAUDE_CONFIG_DIR pointing at
+/// its config dir, and that account's login answers. That was the gap of the
+/// token-based version, which only covered the default account.
 enum ClaudeCLI {
 
     enum Result {
@@ -813,8 +826,9 @@ enum ClaudeCLI {
         case failed(String)
     }
 
-    /// Onde o instalador oficial e o Homebrew poem o `claude`. O app sobe pelo
-    /// launchd com um PATH minimo, entao procurar so no PATH nao acharia nada.
+    /// Where the official installer and Homebrew put `claude`. An app launched
+    /// by launchd gets a minimal PATH, so searching only the PATH would find
+    /// nothing.
     static func locate() -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates = [
@@ -826,8 +840,8 @@ enum ClaudeCLI {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    /// Bloqueia ate a CLI responder (ou estourar K.cliTimeout). Nunca chamar na
-    /// main thread.
+    /// Blocks until the CLI answers (or K.cliTimeout runs out). Never call it
+    /// on the main thread.
     static func refreshUsage(for account: Account) -> Result {
         guard let bin = locate() else { return .notFound }
         let fm = FileManager.default
@@ -835,8 +849,8 @@ enum ClaudeCLI {
 
         let p = Process()
         p.executableURL = bin
-        // --no-session-persistence: sem transcript novo em projects/ (que o
-        // scanner de custo leria) e sem sessao para retomar.
+        // --no-session-persistence: no new transcript in projects/ (which the
+        // cost scanner would read) and no session to resume.
         p.arguments = ["-p", "/usage", "--no-session-persistence", "--output-format", "json"]
 
         var env = ProcessInfo.processInfo.environment
@@ -851,9 +865,9 @@ enum ClaudeCLI {
             .filter { !$0.isEmpty }.joined(separator: ":")
         p.environment = env
 
-        // Diretorio fixo: o Claude Code cria uma pasta em projects/ por
-        // diretorio de trabalho, entao um fixo vira uma pasta so, e nao uma por
-        // execucao. O claude-bar/ da conta quando existe; senao, o $HOME.
+        // Fixed directory: Claude Code creates a folder in projects/ per
+        // working directory, so a fixed one becomes a single folder, not one
+        // per run. The account's claude-bar/ when it exists; otherwise $HOME.
         let stateDir = account.stateDir
         p.currentDirectoryURL = fm.fileExists(atPath: stateDir.path) ? stateDir : home
 
@@ -864,8 +878,8 @@ enum ClaudeCLI {
 
         do { try p.run() } catch { return .failed(error.localizedDescription) }
 
-        // O timeout precisa vir de fora: readDataToEndOfFile so volta quando a
-        // CLI fecha a saida, entao um laco depois dele nunca dispararia.
+        // The timeout must come from outside: readDataToEndOfFile only returns
+        // when the CLI closes its output, so a loop after it would never fire.
         var timedOut = false
         let killer = DispatchWorkItem {
             if p.isRunning { timedOut = true; p.terminate() }
@@ -875,21 +889,21 @@ enum ClaudeCLI {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         killer.cancel()
-        if timedOut { return .failed("o Claude Code não respondeu a tempo") }
+        if timedOut { return .failed("Claude Code did not answer in time") }
 
         return interpret(data, exitCode: p.terminationStatus)
     }
 
-    /// Le a saida de `claude -p /usage --output-format json`. Separado de
-    /// refreshUsage para dar para testar sem rodar a CLI.
+    /// Reads the output of `claude -p /usage --output-format json`. Separate
+    /// from refreshUsage so it can be tested without running the CLI.
     static func interpret(_ data: Data, exitCode: Int32) -> Result {
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let text = (obj?["result"] as? String) ?? String(decoding: data, as: UTF8.self)
         let lower = text.lowercased()
 
-        // Com numero na resposta, deu certo -- e o resto do texto (que lista
-        // contagens como "7323 requests" e dicas como "run /clear") nao pode
-        // ser lido como erro.
+        // With a number in the answer, it worked -- and the rest of the text
+        // (which lists counts like "7323 requests" and tips like "run /clear")
+        // must not be read as an error.
         if lower.contains("% used") { return .ok }
 
         if lower.contains("not logged in") || lower.contains("/login")
@@ -903,7 +917,7 @@ enum ClaudeCLI {
         let isError = (obj?["is_error"] as? Bool) ?? (exitCode != 0)
         if obj == nil || isError {
             let first = text.split(separator: "\n").first.map(String.init) ?? ""
-            return .failed(first.isEmpty ? "saída inesperada do Claude Code" : String(first.prefix(120)))
+            return .failed(first.isEmpty ? "unexpected output from Claude Code" : String(first.prefix(120)))
         }
         return .ok
     }
@@ -911,16 +925,16 @@ enum ClaudeCLI {
 
 // MARK: - Store
 
-/// Uma linha de texto da menu bar, ja resolvida: o que escrever, em que cor, e
-/// se ela vai dentro de uma etiqueta (e de que cor e o fundo dela).
+/// One menu bar text line, already resolved: what to write, in which color,
+/// and whether it goes inside a badge (and what its background color is).
 struct BarLine {
     let text: String
     let color: NSColor
-    /// Fundo da etiqueta. Nil = texto solto sobre o wallpaper.
+    /// Badge background. Nil = plain text over the wallpaper.
     let badge: NSColor?
 }
 
-/// Uma conta com o uso ja resolvido -- e uma destas por cartao do painel.
+/// An account with its usage already resolved -- one of these per panel card.
 struct AccountUsage: Identifiable {
     let account: Account
     var usage: Usage
@@ -930,42 +944,42 @@ struct AccountUsage: Identifiable {
 public final class Store: ObservableObject {
     @Published var sessions: [Session] = []
 
-    /// Uma entrada por conta, a padrao primeiro. Com uma conta so -- o caso de
-    /// quem instalou num config dir unico -- e uma lista de um elemento, e o
-    /// painel volta a ser exatamente o de antes.
+    /// One entry per account, the default first. With a single account -- the
+    /// case of a single config dir install -- it is a one-element list, and the
+    /// panel is exactly what it used to be.
     @Published var accounts: [AccountUsage] = []
 
-    /// Por conta: por que o uso dela nao esta atualizando, quando nao esta.
+    /// Per account: why its usage is not refreshing, when it is not.
     @Published var usageStatus: [String: UsageStatus] = [:]
 
     @Published var cost = CostStats()
 
-    /// Objeto separado (nao um @Published daqui) para a animacao do icone nao
-    /// arrastar o painel inteiro para um redesenho a cada quadro.
+    /// A separate object (not a @Published here) so the icon animation does
+    /// not drag the whole panel into a redraw on every frame.
     let pulse = Pulse()
 
     private let scanner = CostScanner()
     private var scanning = false
-    /// Vive na fila de IO junto com readSessions(), que e quem o consulta.
+    /// Lives on the IO queue together with readSessions(), its only reader.
     private let titles = SessionTitles()
 
-    /// Historico do app nativo. Se ele nao estiver instalado o arquivo nao
-    /// existe, a leitura devolve serie vazia e a fonte simplesmente nao entra
-    /// na disputa -- nao ha nada a tratar como erro.
+    /// The native app's history. If the app is not installed the file does
+    /// not exist, the read returns an empty series and the source simply does
+    /// not compete -- there is nothing to treat as an error.
     private let planHistoryJSON = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json")
     private var timer: Timer?
-    private let io = DispatchQueue(label: "local.claudebar.io", qos: .utility)
-    private let costQueue = DispatchQueue(label: "local.claudebar.cost", qos: .utility)
-    /// Fila propria para `claude -p /usage`: sao segundos por conta, e na fila de
-    /// IO isso seguraria a leitura das sessoes.
-    private let cliQueue = DispatchQueue(label: "local.claudebar.cli", qos: .utility)
+    private let io = DispatchQueue(label: "io.github.mbcfranco.aistatus.claude.io", qos: .utility)
+    private let costQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.claude.cost", qos: .utility)
+    /// A dedicated queue for `claude -p /usage`: it takes seconds per account,
+    /// and on the IO queue that would hold up the session reads.
+    private let cliQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.claude.cli", qos: .utility)
 
-    /// As quatro fontes ficam separadas para poder escolher a mais fresca a cada
-    /// tick, em vez de uma sobrescrever a outra -- e agora ha um conjunto destes
-    /// por conta, indexado pelo id dela. Misturar as fontes de duas contas num
-    /// balde so faria a comparacao por frescor escolher entre numeros de donos
-    /// diferentes, que e o unico jeito de este painel mentir feio.
+    /// The four sources stay separate so the freshest can be picked on every
+    /// tick, instead of one overwriting another -- and there is one set of
+    /// these per account, keyed by its id. Mixing two accounts' sources in one
+    /// bucket would make the freshness comparison choose between numbers of
+    /// different owners, the one way this panel could lie badly.
     private struct Sources {
         var cache = Usage()
         var history = Usage()
@@ -973,7 +987,7 @@ public final class Store: ObservableObject {
     }
     private var sources: [String: Sources] = [:]
 
-    /// As contas achadas na ultima varredura, na ordem em que aparecem.
+    /// The accounts found in the last scan, in the order they appear.
     private var known: [Account] = []
 
     private var nextAPIFetch = Date.distantPast
@@ -988,15 +1002,15 @@ public final class Store: ObservableObject {
 
     deinit { timer?.invalidate() }
 
-    /// Idempotente: invalida o timer anterior antes de criar outro. Sem isso,
-    /// cada chamada deixava um timer orfao vivo no run loop.
+    /// Idempotent: invalidates the previous timer before creating another.
+    /// Without that, each call left an orphan timer alive in the run loop.
     func start() {
         timer?.invalidate()
         let t = Timer(timeInterval: K.fileInterval, repeats: true) { [weak self] _ in
             self?.tick()
         }
-        // .common: no modo .default o timer congela enquanto o popover esta em
-        // tracking loop -- exatamente quando voce esta olhando para ele.
+        // .common: in .default mode the timer freezes while the popover is in
+        // a tracking loop -- exactly when you are looking at it.
         RunLoop.main.add(t, forMode: .common)
         timer = t
         tick()
@@ -1006,10 +1020,11 @@ public final class Store: ObservableObject {
         visibleSessions.map(\.state).min(by: { $0.priority < $1.priority }) ?? .idle
     }
 
-    // MARK: Escopo do painel (mesmo padrao do GeminiStatus)
+    // MARK: Panel scope (same pattern as the Gemini provider)
 
-    /// Contas que o dono da maquina nao ocultou. Oculta some de tudo: cartao,
-    /// barra, sessoes e custo -- volta pelo "Gerenciar contas" ou pelo aviso.
+    /// Accounts the machine's owner did not hide. A hidden one disappears from
+    /// everything: card, bar, sessions and cost -- it comes back via "Manage
+    /// accounts" or via the notice.
     var visibleAccounts: [AccountUsage] {
         accounts.filter { !Settings.shared.isHidden($0.id) }
     }
@@ -1018,9 +1033,9 @@ public final class Store: ObservableObject {
         accounts.filter { Settings.shared.isHidden($0.id) }.count
     }
 
-    /// A conta que o painel mostra. Nil = "Todas" (resumo por conta). Com uma
-    /// conta visivel so, e ela: o resumo de uma conta so trocaria as barras por
-    /// uma linha compacta sem ganho nenhum.
+    /// The account the panel shows. Nil = "All" (per-account summary). With a
+    /// single visible account, it is that one: a one-account summary would
+    /// swap the bars for a compact row with no gain at all.
     var selectedEntry: AccountUsage? {
         let visible = visibleAccounts
         if let id = Settings.shared.selectedAccount,
@@ -1028,27 +1043,27 @@ public final class Store: ObservableObject {
         return visible.count == 1 ? visible.first : nil
     }
 
-    /// "Todas" escolhido com mais de uma conta visivel.
+    /// "All" chosen with more than one visible account.
     var showsAllAccounts: Bool { selectedEntry == nil && visibleAccounts.count > 1 }
 
     var visibleSessions: [Session] {
         sessions.filter { !Settings.shared.isHidden($0.accountID) }
     }
 
-    /// Sessoes do escopo do painel.
+    /// Sessions in the panel's scope.
     var panelSessions: [Session] {
         guard let sel = selectedEntry else { return visibleSessions }
         return visibleSessions.filter { $0.accountID == sel.id }
     }
 
-    /// A conta tem sessao aberta agora -- o ponto verde do seletor.
+    /// The account has an open session right now -- the selector's green dot.
     func hasSession(_ accountID: String?) -> Bool {
         guard let id = accountID else { return !visibleSessions.isEmpty }
         return visibleSessions.contains { $0.accountID == id }
     }
 
-    /// Ids que entram no custo: a selecionada, ou as visiveis quando ha oculta.
-    /// Nil = todas (o recorte de sempre, sem filtro).
+    /// Ids that count toward cost: the selected one, or the visible ones when
+    /// some are hidden. Nil = all (the usual slice, no filter).
     private var costScope: Set<String>? {
         if let sel = selectedEntry, visibleAccounts.count > 1 || hiddenAccountCount > 0 {
             return [sel.id]
@@ -1056,7 +1071,7 @@ public final class Store: ObservableObject {
         return hiddenAccountCount > 0 ? Set(visibleAccounts.map(\.id)) : nil
     }
 
-    /// Por que o uso desta conta nao esta atualizando, quando nao esta.
+    /// Why this account's usage is not refreshing, when it is not.
     func statusNote(for accountID: String) -> String? {
         usageStatus[accountID]?.note
     }
@@ -1065,15 +1080,15 @@ public final class Store: ObservableObject {
         costReport(days: days, only: costScope)
     }
 
-    /// A conta que a menu bar representa: a da sessao que manda no icone.
+    /// The account the menu bar represents: the one of the session driving the icon.
     ///
-    /// Nao e "a mais recente" nem "a que esta pior" -- e a mesma sessao que o robo
-    /// esta descrevendo, porque `sessions` ja vem ordenada por prioridade de
-    /// estado e, dentro dela, por recencia. Icone e numero falando de sessoes
-    /// diferentes deixaria a barra dizendo que a conta E esta travada enquanto
-    /// mostra a porcentagem da P.
+    /// It is not "the most recent" nor "the worst off" -- it is the same session
+    /// the robot is describing, because `sessions` already comes sorted by state
+    /// priority and, within it, by recency. An icon and a number talking about
+    /// different sessions would leave the bar saying account E is stuck while
+    /// showing P's percentage.
     ///
-    /// Sem sessao nenhuma sobra a primeira conta, que e sempre a padrao.
+    /// With no session at all, the first account remains, always the default.
     private var active: AccountUsage? {
         let visible = visibleAccounts
         if let id = visibleSessions.first?.accountID,
@@ -1083,15 +1098,15 @@ public final class Store: ObservableObject {
 
     var activeAccount: Account? { active?.account }
 
-    /// O uso que a barra mostra. Campo derivado, e nao mais um @Published: manter
-    /// uma copia do uso da conta ativa era mais um estado para dessincronizar.
+    /// The usage the bar shows. A derived field, no longer a @Published: keeping
+    /// a copy of the active account's usage was one more state to fall out of sync.
     var usage: Usage { active?.usage ?? Usage() }
 
     var multiAccount: Bool { visibleAccounts.count > 1 }
 
-    /// Recorte de custo com as contas ja nomeadas. O acumulado e indexado por id
-    /// (a letra muda quando o dono da maquina renomeia a conta), entao a traducao
-    /// acontece aqui, uma vez, na hora de montar a tela.
+    /// Cost slice with the accounts already named. The totals are keyed by id
+    /// (the letter changes when the machine's owner renames the account), so
+    /// the translation happens here, once, when the screen is built.
     func costReport(days: Int, only: Set<String>? = nil) -> CostReport {
         cost.report(days: days,
                     accountLabels: Dictionary(visibleAccounts.map { ($0.id, $0.account.tag) },
@@ -1099,29 +1114,29 @@ public final class Store: ObservableObject {
                     only: only)
     }
 
-    /// A conta que a barra mostra quando a preferencia nao e "ambas".
+    /// The account the bar shows when the preference is not "both".
     ///
-    /// Fixar uma conta que sumiu nao trava a barra em branco: cai para a ativa,
-    /// que e o comportamento padrao.
+    /// Pinning an account that disappeared does not freeze the bar blank: it
+    /// falls back to the active one, the default behavior.
     private var barEntry: AccountUsage? {
         let choice = Settings.shared.barAccount
         if choice == Settings.barAccountActive || choice == Settings.barAccountBoth { return active }
         return visibleAccounts.first(where: { $0.id == choice }) ?? active
     }
 
-    /// O que vai escrito ao lado do robo: uma linha, ou duas no modo "ambas".
+    /// What is written next to the robot: one line, or two in "both" mode.
     ///
-    /// Lista, e nao String, porque a menu bar do macOS nao quebra linha sozinha
-    /// -- quem empilha e o desenho do icone (ver MenuIcon.image), e ele precisa
-    /// da cor de cada linha separada: duas contas tem severidades diferentes, e
-    /// pintar as duas pela pior esconderia justamente qual delas esta doendo.
+    /// A list, not a String, because the macOS menu bar does not wrap by itself
+    /// -- the icon drawing stacks the lines (see MenuIcon.image), and it needs
+    /// each line's color separately: two accounts have different severities,
+    /// and painting both with the worst would hide exactly which one hurts.
     var menuLines: [BarLine] {
         guard Settings.shared.barMode != .iconOnly else { return [] }
         let report = costReport(days: 1,
                                 only: hiddenAccountCount > 0 ? Set(visibleAccounts.map(\.id)) : nil)
 
-        // "Ambas" so faz sentido havendo duas: com uma conta o modo se comporta
-        // como qualquer outro, sem virar uma linha solitaria em corpo menor.
+        // "Both" only makes sense with two: with one account the mode behaves
+        // like any other, without becoming a lone line in a smaller font.
         if Settings.shared.barAccount == Settings.barAccountBoth, multiAccount {
             return visibleAccounts.compactMap { line(for: $0, report: report, showTag: true) }
         }
@@ -1129,9 +1144,9 @@ public final class Store: ObservableObject {
         return [line(for: entry, report: report, showTag: multiAccount)].compactMap { $0 }
     }
 
-    /// Uma linha da barra. Nil quando nao sobrou nada para escrever -- limite
-    /// virado sem countdown, por exemplo -- para o robo nao ficar com um espaco
-    /// vazio do lado.
+    /// One bar line. Nil when nothing is left to write -- a rolled-over limit
+    /// with no countdown, for example -- so the robot does not get an empty
+    /// space next to it.
     private func line(for entry: AccountUsage, report: CostReport, showTag: Bool) -> BarLine? {
         let usage = entry.usage
         var text: String
@@ -1143,16 +1158,18 @@ public final class Store: ObservableObject {
         case .resetTimer:
             text = resetText(usage)
         case .percentAndReset:
-            // Cada metade ja sabe sumir sozinha -- limite virado apaga a
-            // porcentagem, ausencia de resets_at apaga o relogio. O separador
-            // so entra quando as duas sobreviveram; montar a string com ele
-            // fixo deixaria "| 1h34" ou "54% |" na barra, que le como bug.
+            // Each half already knows how to vanish on its own -- a rolled-over
+            // limit erases the percentage, a missing resets_at erases the clock.
+            // The separator only goes in when both survived; building the string
+            // with it fixed would leave "| 1h34" or "54% |" in the bar, which
+            // reads as a bug.
             text = [percentText(usage), resetText(usage)]
                 .filter { !$0.isEmpty }.joined(separator: " | ")
         case .costToday:
-            // Com mais de uma conta o custo tambem e por conta: a letra na frente
-            // promete que aquele numero e daquele login, e um total somado ali
-            // desmentiria a promessa. Com uma conta so, e o total de sempre.
+            // With more than one account the cost is per account too: the letter
+            // in front promises that number belongs to that login, and a summed
+            // total there would break the promise. With one account, it is the
+            // usual total.
             text = Money.short(multiAccount
                 ? (report.byAccount.first(where: { $0.id == entry.id })?.bucket.cost ?? 0)
                 : report.total.cost)
@@ -1168,38 +1185,38 @@ public final class Store: ObservableObject {
         return "\(Int(five.pct.rounded()))%"
     }
 
-    /// Contagem regressiva ate a janela de 5h virar. Minutos abaixo de uma hora,
-    /// senao a barra ficaria mostrando "0h" por 59 minutos.
+    /// Countdown until the 5h window rolls over. Minutes below one hour,
+    /// otherwise the bar would show "0h" for 59 minutes.
     ///
-    /// Com uso zerado nao ha countdown porque nao ha janela: ela ancora no
-    /// primeiro uso e morre 5h depois, entao antes dele nao existe hora nenhuma
-    /// para contar. O campo diz "ao usar" em vez de sumir -- um campo que
-    /// desaparece le como dado faltando, e foi exatamente assim que a barra
-    /// pareceu quebrada: "0%" sozinho, sem nada do lado, indistinguivel de um bug.
+    /// With zero usage there is no countdown because there is no window: it
+    /// anchors on the first use and dies 5h later, so before that there is no
+    /// time to count. The field says "on use" instead of vanishing -- a field
+    /// that disappears reads as missing data, and that is exactly how the bar
+    /// looked broken: "0%" alone, nothing next to it, indistinguishable from a bug.
     private func resetText(_ usage: Usage) -> String {
-        if let five = usage.fiveHour, five.pct == 0, five.resetsAt == nil { return "ao usar" }
+        if let five = usage.fiveHour, five.pct == 0, five.resetsAt == nil { return "on use" }
         guard let five = usage.fiveHour, let at = five.resetsAt else { return "" }
         let secs = at.timeIntervalSinceNow
         guard secs > 0 else { return "0m" }
-        // Data deduzida do historico erra minutos (ver PlanHistory.inferReset).
-        // O til custa uns pontos de largura e evita a barra afirmar "12m" quando
-        // o que ela sabe e "por volta de".
+        // A date inferred from history is off by minutes (see
+        // PlanHistory.inferReset). The tilde costs a few points of width and
+        // keeps the bar from claiming "12m" when what it knows is "about".
         let tilde = five.resetsAtIsEstimate ? "~" : ""
         if secs < 3600 { return "\(tilde)\(Int(secs / 60))m" }
         return "\(tilde)\(Int(secs / 3600))h\(String(format: "%02d", Int(secs.truncatingRemainder(dividingBy: 3600) / 60)))"
     }
 
-    /// Como aquela linha se apresenta na barra. Padrao e `labelColor` -- um numero
-    /// tranquilo tem que se comportar como qualquer outro item da barra; o realce
-    /// fica reservado para quando o limite esta perto de doer.
+    /// How that line shows in the bar. The default is `labelColor` -- a calm
+    /// number must behave like any other bar item; emphasis is reserved for
+    /// when the limit is close to hurting.
     ///
-    /// Sessao esperando decisao nao entra aqui: quem sinaliza isso e o robo,
-    /// que fica laranja e pisca. Realcar tambem o numero custaria o unico dado
-    /// que ele carrega -- a porcentagem passaria a mentir sobre a severidade do
-    /// uso justamente quando ela esta alta.
+    /// A session waiting for a decision does not count here: the robot signals
+    /// that, turning orange and blinking. Emphasizing the number too would cost
+    /// the only data it carries -- the percentage would start lying about the
+    /// usage severity precisely when it is high.
     ///
-    /// Dado velho nunca ganha realce: um alerta sobre numero congelado alarma
-    /// sobre um estado que talvez nem exista mais.
+    /// Old data never gets emphasis: an alert about a frozen number alarms
+    /// about a state that may no longer exist.
     private func emphasis(for usage: Usage) -> (color: NSColor, badge: NSColor?) {
         if usage.isStale { return (.barStale, nil) }
         guard let five = usage.fiveHour, !five.rolledOver else { return (.labelColor, nil) }
@@ -1214,9 +1231,9 @@ public final class Store: ObservableObject {
             case .normal:   return (.labelColor, nil)
             }
         case .badge:
-            // Etiqueta so no critico. Duas cores solidas na barra ao mesmo tempo
-            // competiriam entre si, e o laranja de texto ja e legivel -- ele tem
-            // luminancia alta, que e exatamente o que falta ao vermelho.
+            // Badge only when critical. Two solid colors in the bar at once
+            // would compete, and orange text is already readable -- it has
+            // high luminance, exactly what red lacks.
             switch five.severity {
             case .critical: return (.white, .barBadge)
             case .warning:  return (.systemOrange, nil)
@@ -1231,14 +1248,14 @@ public final class Store: ObservableObject {
         scanCost()
     }
 
-    /// Fila propria, nao a de IO: a primeira varredura le centenas de MB de
-    /// transcript, e numa fila serial compartilhada ela seguraria a atualizacao
-    /// das sessoes por segundos. Um scan por vez -- dois em paralelo leriam o
-    /// mesmo trecho duas vezes.
+    /// Its own queue, not the IO one: the first scan reads hundreds of MB of
+    /// transcripts, and on a shared serial queue it would hold up the session
+    /// refresh for seconds. One scan at a time -- two in parallel would read
+    /// the same stretch twice.
     private func scanCost() {
         guard !scanning else { return }
-        // Sem conta descoberta ainda nao ha o que varrer: o primeiro reload()
-        // chega em milissegundos e o scan entra no tick seguinte.
+        // No account discovered yet means nothing to scan: the first reload()
+        // arrives in milliseconds and the scan joins the next tick.
         let roots = known.map { (id: $0.id, url: $0.projectsDir) }
         guard !roots.isEmpty else { return }
         scanning = true
@@ -1253,18 +1270,18 @@ public final class Store: ObservableObject {
         }
     }
 
-    // MARK: Disco
+    // MARK: Disk
 
     func reload() {
-        // Lidos aqui, na main, e levados para a fila de IO como valor.
+        // Read here, on main, and carried to the IO queue as values.
         let tags = Settings.shared.accountTags
         let names = Settings.shared.accountNames
         io.async { [weak self] in
             guard let self = self else { return }
-            // Uma varredura de contas por tick, e dela sai tudo o que e por conta:
-            // qual .claude.json ler, onde estao as sessoes, qual org filtrar no
-            // historico. Listar o $HOME e parsear os .claude.json custa o mesmo
-            // que a leitura unica que havia antes.
+            // One account scan per tick, and everything per account comes out
+            // of it: which .claude.json to read, where the sessions are, which
+            // org to filter in the history. Listing $HOME and parsing the
+            // .claude.json files costs the same as the single read before.
             let scanned = Accounts.scan(tags: tags, names: names)
             let accounts = scanned.map(\.account)
             let loaded = self.readSessions(accounts)
@@ -1281,20 +1298,20 @@ public final class Store: ObservableObject {
         }
     }
 
-    /// Guarda o que cada conta trouxe desta volta.
+    /// Stores what each account brought in this round.
     ///
-    /// Regra que vale para as tres fontes de disco: leitura que falhou nao apaga
-    /// numero bom da tela. Aqui o caso comum nem e corrupcao -- e o app nativo nao
-    /// instalado, ou um config dir sem login -- e nesse caso o snapshot fica
-    /// vazio para sempre, sem custo nenhum.
+    /// A rule for all three disk sources: a failed read does not erase a good
+    /// number from the screen. The common case here is not even corruption --
+    /// it is the native app not installed, or a config dir without a login --
+    /// and in that case the snapshot stays empty forever, at no cost.
     private func apply(_ scanned: [(account: Account, snapshot: ClaudeConfig.Snapshot)],
                        files: [String: Usage],
                        history: PlanHistory.Series) {
         known = scanned.map(\.account)
 
-        // Conta que sumiu (config dir apagado, login desfeito) leva junto o que
-        // estava guardado dela: sem isso o painel seguraria um numero orfao, de
-        // uma conta que nao existe mais, para sempre.
+        // An account that disappeared (config dir deleted, logged out) takes
+        // what was stored for it along: without that the panel would hold an
+        // orphan number, from an account that no longer exists, forever.
         let ids = Set(known.map(\.id))
         sources = sources.filter { ids.contains($0.key) }
 
@@ -1307,12 +1324,12 @@ public final class Store: ObservableObject {
         }
     }
 
-    /// A serie do app nativo que pertence a esta conta.
+    /// The native app series that belongs to this account.
     ///
-    /// Sem org conhecida a conta nao herda serie nenhuma. A excecao e a conta
-    /// padrao com um arquivo do formato antigo, sem carimbo de org: ali nao ha
-    /// outra conta com quem confundir. Ficar sem a fonte 2 custa frescor -- pegar
-    /// a serie da conta errada custaria a verdade.
+    /// With no known org the account inherits no series. The exception is the
+    /// default account with an old-format file, without an org stamp: there is
+    /// no other account to confuse it with. Going without source 2 costs
+    /// freshness -- taking the wrong account's series would cost the truth.
     private func historyUsage(for account: Account, in series: PlanHistory.Series) -> Usage? {
         if let org = account.org, let u = series.byOrg[org] { return u }
         if account.isDefault, series.byOrg.isEmpty { return series.legacy }
@@ -1331,9 +1348,10 @@ public final class Store: ObservableObject {
                       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 else { continue }
 
-                // hook.py grava updated_at; statusline.py grava seen_at. Usar o maior:
-                // uma sessao viva que renderiza a statusline mas nao bate em Stop ha
-                // 6h tem updated_at velho e seria descartada sem isso.
+                // hook.py writes updated_at; statusline.py writes seen_at. Use the
+                // larger one: a live session that renders the statusline but has
+                // not hit Stop in 6h has an old updated_at and would be dropped
+                // without this.
                 let updatedAt = (obj["updated_at"] as? Double) ?? 0
                 let seenAt = (obj["seen_at"] as? Double) ?? 0
                 let stamp = max(updatedAt, seenAt)
@@ -1350,9 +1368,9 @@ public final class Store: ObservableObject {
                     model: obj["model"] as? String ?? "",
                     contextPct: obj["context_pct"] as? Int,
                     updatedAt: updated,
-                    // O transcript e procurado so no projects/ desta conta: e
-                    // onde ele esta, e limita a busca a uma arvore em vez de
-                    // todas.
+                    // The transcript is only looked up in this account's
+                    // projects/: that is where it is, and it limits the search
+                    // to one tree instead of all of them.
                     title: titles.title(for: id, in: account.projectsDir),
                     cwd: obj["cwd"] as? String ?? "",
                     accountID: account.id,
@@ -1386,23 +1404,23 @@ public final class Store: ObservableObject {
         return u
     }
 
-    /// Resolve o uso de cada conta e publica a lista que o painel desenha.
+    /// Resolves each account's usage and publishes the list the panel draws.
     private func publishUsage() {
         accounts = known.map {
             AccountUsage(account: $0, usage: Store.merge(sources[$0.id] ?? Sources()))
         }
     }
 
-    /// Escolhe a fonte mais fresca das quatro **de uma conta**. Comparar por
-    /// carimbo, e nao por prioridade fixa, e o que faz o painel nunca andar para
-    /// tras: no primeiro segundo o cache do disco ganha, e assim que a API
-    /// responde ela assume.
+    /// Picks the freshest of **one account's** four sources. Comparing by stamp,
+    /// not by fixed priority, is what keeps the panel from ever going
+    /// backwards: in the first second the disk cache wins, and as soon as the
+    /// API answers it takes over.
     ///
-    /// Depois vem o remendo: a fonte que costuma vencer por frescor -- o
-    /// historico do app nativo -- so tem porcentagem. Publicar ela crua zeraria o
-    /// countdown de reset e apagaria os creditos extra a cada tick. Entao o
-    /// vencedor manda no *numero de uso*, e os campos que ele nao sabe carregar
-    /// sao herdados do snapshot mais recente que os tenha.
+    /// Then comes the patch: the source that usually wins on freshness -- the
+    /// native app's history -- only has percentages. Publishing it raw would
+    /// zero the reset countdown and erase the extra credits on every tick. So
+    /// the winner owns the *usage number*, and the fields it cannot carry are
+    /// inherited from the most recent snapshot that has them.
     private static func merge(_ s: Sources) -> Usage {
         let candidates = [s.cache, s.history, s.file].filter { $0.at != nil }
         guard var best = candidates.max(by: { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) })
@@ -1412,21 +1430,22 @@ public final class Store: ObservableObject {
             ($0.at ?? .distantPast) > ($1.at ?? .distantPast)
         }
 
-        // resets_at e agenda, nao medicao: herdar nao inventa uso nenhum, so
-        // mantem viva uma data que a fonte vencedora nao transporta.
+        // resets_at is a schedule, not a measurement: inheriting it invents no
+        // usage, it only keeps alive a date the winning source does not carry.
         //
-        // Mas data vencida nao e agenda, e entulho -- e herdar uma marca o
-        // vencedor como `rolledOver`, o que apaga a porcentagem da menu bar. Era
-        // assim que o robo ficava sozinho na barra sem estar acontecendo nada:
-        // maquina parada, statusline sem reescrever `usage.json` desde o ultimo
-        // uso do Claude Code, e o historico do app nativo -- fresco, com numero
-        // bom -- vestindo um `resets_at` de dois dias atras. Preferir a fonte
-        // mais fresca *que ainda tenha data no futuro*; nenhuma tendo, publicar
-        // sem countdown, que e a verdade: uso conhecido, agenda desconhecida.
+        // But an expired date is not a schedule, it is debris -- and inheriting
+        // one marks the winner as `rolledOver`, which erases the percentage from
+        // the menu bar. That is how the robot ended up alone in the bar with
+        // nothing going on: an idle machine, the statusline not rewriting
+        // `usage.json` since Claude Code's last use, and the native app's
+        // history -- fresh, with a good number -- wearing a `resets_at` from two
+        // days ago. Prefer the freshest source *that still has a future date*;
+        // if none does, publish without a countdown, which is the truth: known
+        // usage, unknown schedule.
         //
-        // Estimativa (PlanHistory.inferReset) conta como ausencia aqui: se
-        // alguem tem a data de verdade, ela ganha. A deduzida so fica quando e
-        // tudo o que ha.
+        // An estimate (PlanHistory.inferReset) counts as absence here: if
+        // someone has the real date, it wins. The inferred one only stays when
+        // it is all there is.
         let now = Date()
         let exact = { (pick: (Usage) -> Limit?) -> Date? in
             byFreshness.compactMap { u -> Date? in
@@ -1447,10 +1466,11 @@ public final class Store: ObservableObject {
             }
         }
 
-        // Creditos extra so sao herdados quando o vencedor nem tem o campo no
-        // formato. Se ele *podia* mandar e nao mandou, o silencio e a resposta --
-        // foi assim que o extra_usage sumiu quando o teto mensal estourou, e
-        // repescar o valor antigo faria o painel mentir sobre credito disponivel.
+        // Extra credits are only inherited when the winner's format does not
+        // even have the field. If it *could* send it and did not, the silence
+        // is the answer -- that is how extra_usage vanished when the monthly
+        // cap was hit, and fishing the old value back would make the panel lie
+        // about available credit.
         if best.extra == nil, !best.source.carriesExtra {
             best.extra = byFreshness.first(where: { $0.source.carriesExtra })?.extra
         }
@@ -1458,36 +1478,40 @@ public final class Store: ObservableObject {
         return best
     }
 
-    // MARK: Uso via Claude Code (`claude -p /usage`)
+    // MARK: Usage via Claude Code (`claude -p /usage`)
 
-    /// A agenda daquela conta ja esta resolvida? Ou ha countdown no futuro, ou nao
-    /// ha janela em curso para datar.
+    /// Is that account's schedule already resolved? Either there is a future
+    /// countdown, or there is no running window to date.
     ///
-    /// Serve a uma condicao so -- a de calar o poller -- e existe porque calar por
-    /// frescor do *numero* ignorava que a *agenda* podia estar faltando.
+    /// It serves a single condition -- silencing the poller -- and exists
+    /// because silencing on the *number's* freshness ignored that the
+    /// *schedule* could be missing.
     ///
-    /// E a continuacao de f25ab6f: la, quando nenhuma fonte tinha data valida, o
-    /// painel passou a publicar sem countdown em vez de vestir uma agenda vencida,
-    /// e PlanHistory.inferReset cobriu a maioria desses casos deduzindo a janela.
-    /// Quando nem ele consegue, so a API tem a data -- e ela estava em silencio.
+    /// It continues f25ab6f: there, when no source had a valid date, the panel
+    /// started publishing without a countdown instead of wearing an expired
+    /// schedule, and PlanHistory.inferReset covered most of those cases by
+    /// inferring the window. When even that fails, only the API has the date
+    /// -- and it was silent.
     ///
-    /// Medido em 12/09, numa conta que so vive na extensao do VS Code: statusline
-    /// nunca roda (usage.json de 40 dias atras), cache com 56h, historico fresco de
-    /// 6 min sem `resets_at`, e inferReset em nil por um vao de 115 min na serie
-    /// (app nativo fechado). As quatro fontes tinham numero e nenhuma tinha agenda;
-    /// a barra mostrava "100%" sem relogio ate alguem abrir o painel, porque abrir
-    /// e o unico caminho que ja passava por cima da economia (panelDidOpen forca).
+    /// Measured on Sep 12, on an account that only lives in the VS Code
+    /// extension: the statusline never runs (usage.json 40 days old), cache 56h
+    /// old, history 6 min fresh without `resets_at`, and inferReset nil due to
+    /// a 115 min gap in the series (native app closed). All four sources had a
+    /// number and none had a schedule; the bar showed "100%" with no clock
+    /// until someone opened the panel, because opening was the only path that
+    /// already bypassed the savings (panelDidOpen forces).
     ///
-    /// Nao vira polling: quem nao tem data volta apenas ao ritmo normal de 300s com
-    /// jitter, e o backoff de 429 continua acima disto.
+    /// It does not become polling: whoever has no date only returns to the
+    /// normal 300s pace with jitter, and the 429 backoff still sits above this.
     ///
-    /// Uso zerado conta como resolvido, e essa metade tambem custou uma medicao:
-    /// com 0% a janela de 5h ainda nem comecou -- ela ancora no primeiro uso --
-    /// entao nao existe data nenhuma para buscar, e a barra sem relogio ali e a
-    /// verdade. Sem esta clausula, uma maquina parada (que fica em 0% por horas, a
-    /// noite inteira) voltaria a poleiar de 300 em 300s para sempre atras de um
-    /// campo que ninguem tem. Visto no teste da propria correcao: a janela virou no
-    /// meio dele e a API passou a ser consultada a cada ciclo, sem nada a ganhar.
+    /// Zero usage counts as resolved, and that half also cost a measurement:
+    /// at 0% the 5h window has not even started -- it anchors on the first use
+    /// -- so there is no date to fetch, and the bar without a clock there is
+    /// the truth. Without this clause, an idle machine (which sits at 0% for
+    /// hours, all night) would go back to polling every 300s forever chasing a
+    /// field nobody has. Seen while testing this very fix: the window rolled
+    /// over in the middle of it and the API started being queried every
+    /// cycle, with nothing to gain.
     private func countdownSettled(_ accountID: String) -> Bool {
         guard let five = accounts.first(where: { $0.id == accountID })?.usage.fiveHour
         else { return false }
@@ -1496,16 +1520,17 @@ public final class Store: ObservableObject {
         return reset > Date()
     }
 
-    /// `force` e o clique: abrir o painel ou apertar Atualizar passa por cima do
-    /// agendamento e da economia abaixo, mas nunca por cima de um 429 (quem
-    /// chama e que decide isso) nem de uma consulta ja em andamento.
+    /// `force` is the click: opening the panel or pressing Refresh bypasses the
+    /// schedule and the savings below, but never a 429 (the caller decides
+    /// that) nor a query already in flight.
     private func maybeFetchUsage(force: Bool = false) {
         guard !fetching, force || Date() >= nextAPIFetch else { return }
 
-        // Economia, por conta: se alguma fonte passiva (historico do app nativo,
-        // cache escrito por uma sessao, statusline) esta fresca E a agenda esta
-        // resolvida, rodar a CLI nao melhoraria numero nenhum -- so aumentaria a
-        // chance de 429. Sem agenda, ainda ha o que buscar (ver countdownSettled).
+        // Savings, per account: if some passive source (native app history,
+        // cache written by a session, statusline) is fresh AND the schedule is
+        // resolved, running the CLI would improve no number -- it would only
+        // raise the chance of a 429. Without a schedule there is still
+        // something to fetch (see countdownSettled).
         let now = Date()
         let targets = known.filter { account in
             if force { return true }
@@ -1524,8 +1549,9 @@ public final class Store: ObservableObject {
 
         fetching = true
         cliQueue.async { [weak self] in
-            // Uma conta por vez: cada execucao e um processo do Claude Code, e duas
-            // em paralelo so dobrariam a chance de 429 no mesmo endpoint.
+            // One account at a time: each run is a Claude Code process, and two
+            // in parallel would only double the chance of a 429 on the same
+            // endpoint.
             var results: [(String, ClaudeCLI.Result)] = []
             for account in targets {
                 results.append((account.id, ClaudeCLI.refreshUsage(for: account)))
@@ -1544,8 +1570,8 @@ public final class Store: ObservableObject {
                     }
                 }
                 if limited {
-                    // 429 aqui persiste por dezenas de minutos e nao manda
-                    // Retry-After. Backoff timido so prolonga o castigo.
+                    // A 429 here lasts tens of minutes and sends no
+                    // Retry-After. A timid backoff only prolongs the punishment.
                     self.backoff = min(max(self.backoff * 2, K.apiBackoffFloor),
                                        K.apiBackoffCeiling)
                     self.scheduleNextFetch(self.backoff)
@@ -1558,21 +1584,21 @@ public final class Store: ObservableObject {
                     self.backoff = K.apiInterval
                     self.scheduleNextFetch(K.apiInterval)
                 }
-                // O numero novo esta no .claude.json de cada conta: reler.
+                // The new number is in each account's .claude.json: reread.
                 self.reload()
             }
         }
     }
 
-    /// Jitter para nao sincronizar com o polling do proprio Claude Code.
+    /// Jitter so we do not sync with Claude Code's own polling.
     private func scheduleNextFetch(_ interval: TimeInterval) {
         nextAPIFetch = Date().addingTimeInterval(interval + Double.random(in: -20...20))
     }
 
     private var rateLimited: Bool { usageStatus.values.contains { $0.isRateLimited } }
 
-    /// Botao "Atualizar": pedido explicito, entao consulta mesmo com fonte
-    /// fresca. Zera o backoff porque quem apertou quer tentar de novo.
+    /// "Refresh" button: an explicit request, so it queries even with a fresh
+    /// source. Resets the backoff because whoever pressed it wants to retry.
     func refreshNow() {
         nextAPIFetch = .distantPast
         lastPanelFetch = Date()
@@ -1582,14 +1608,14 @@ public final class Store: ObservableObject {
         maybeFetchUsage(force: true)
     }
 
-    /// Chamado toda vez que o painel abre.
+    /// Called every time the panel opens.
     ///
-    /// O instante em que voce olha e o unico em que vale gastar uma consulta.
-    /// Clique e ritmo humano, entao isso nao e polling -- mas o piso existe
-    /// porque abrir e fechar o painel tres vezes seguidas nao pode virar tres.
+    /// The moment you look is the only one worth spending a query on. Clicks
+    /// are human paced, so this is not polling -- but the floor exists because
+    /// opening and closing the panel three times in a row must not become three.
     ///
-    /// Um 429 em curso e respeitado: durante o castigo o painel se vira com
-    /// disco, que e exatamente para isso que as outras fontes existem.
+    /// A running 429 is respected: during the punishment the panel makes do
+    /// with disk, which is exactly what the other sources exist for.
     func panelDidOpen() {
         reload()
         if rateLimited { return }
@@ -1600,16 +1626,16 @@ public final class Store: ObservableObject {
     }
 }
 
-// MARK: - Custo e tokens (transcripts locais)
+// MARK: - Cost and tokens (local transcripts)
 
-/// Preco de tabela da Anthropic, em dolares por milhao de tokens.
+/// Anthropic list prices, in dollars per million tokens.
 ///
-/// Os quatro precos de cache derivam do preco de entrada por multiplicadores
-/// fixos, entao so a base fica escrita aqui -- uma tabela com cinco colunas por
-/// modelo sairia do ar sem ninguem perceber qual celula ficou velha.
+/// The four cache prices derive from the input price by fixed multipliers, so
+/// only the base is written here -- a table with five columns per model would
+/// drift without anyone noticing which cell went stale.
 private enum Pricing {
 
-    /// Escrita de cache: 1.25x (TTL de 5min) e 2x (1h). Leitura: 0.1x.
+    /// Cache write: 1.25x (5min TTL) and 2x (1h). Read: 0.1x.
     static let write5mMultiplier = 1.25
     static let write1hMultiplier = 2.0
     static let readMultiplier = 0.10
@@ -1618,19 +1644,19 @@ private enum Pricing {
         let m = model.lowercased()
         if m.contains("fable") || m.contains("mythos") { return (10, 50) }
         if m.contains("opus") {
-            // Opus 4.1 e anteriores custavam o triplo do Opus atual.
+            // Opus 4.1 and earlier cost three times the current Opus.
             if m.contains("opus-4-1") || m.contains("opus-4-0") || m.contains("opus-3") {
                 return (15, 75)
             }
             return (5, 25)
         }
         if m.contains("sonnet") {
-            // Sonnet 5 esta em preco de lancamento ate 31/08/2026.
+            // Sonnet 5 is at launch pricing until 2026-08-31.
             if m.contains("sonnet-5"), Date() < Pricing.sonnet5IntroEnds { return (2, 10) }
             return (3, 15)
         }
         if m.contains("haiku") { return (1, 5) }
-        return nil   // modelo desconhecido -> conta tokens, nao inventa custo
+        return nil   // unknown model -> counts tokens, does not invent cost
     }
 
     private static let sonnet5IntroEnds = Date(timeIntervalSince1970: 1_788_134_400) // 2026-09-01
@@ -1647,8 +1673,8 @@ private enum Pricing {
 }
 
 enum Money {
-    /// Na menu bar cada ponto de largura conta, e um item que muda de tamanho
-    /// empurra os vizinhos -- por isso o formato encolhe conforme o valor cresce.
+    /// In the menu bar every point of width counts, and an item that changes
+    /// size pushes its neighbors -- so the format shrinks as the value grows.
     static func short(_ v: Double) -> String {
         if v <= 0 { return "$0" }
         if v < 10 { return String(format: "$%.2f", v) }
@@ -1667,9 +1693,9 @@ enum Tokens {
     }
 }
 
-/// Tokens de um recorte qualquer (um dia, um projeto, um modelo). Double em vez
-/// de Int porque some milhoes de tokens e vira dolar fracionado -- converter no
-/// fim seria uma casa decimal perdida por soma.
+/// Tokens of any slice (a day, a project, a model). Double instead of Int
+/// because it adds millions of tokens and turns into fractional dollars --
+/// converting at the end would lose a decimal place per sum.
 struct Bucket {
     var input = 0.0
     var output = 0.0
@@ -1690,46 +1716,47 @@ struct Bucket {
     }
 }
 
-/// Tudo indexado por dia. Qualquer janela (hoje, 7d, 30d) e uma soma de dias, e
-/// projeto/modelo ficam aninhados dentro do dia pela mesma razao: sem isso, um
-/// "custo por projeto nos ultimos 7 dias" exigiria reprocessar os transcripts.
+/// Everything keyed by day. Any window (today, 7d, 30d) is a sum of days, and
+/// project/model are nested inside the day for the same reason: without that,
+/// a "cost per project over the last 7 days" would require reprocessing the
+/// transcripts.
 struct CostStats {
     var days: [String: Bucket] = [:]
     var projects: [String: [String: Bucket]] = [:]
     var models: [String: [String: Bucket]] = [:]
-    /// Mesma indexacao por dia das outras duas, com o **id** da conta na chave --
-    /// nao a letra, que o dono da maquina pode reescrever a qualquer momento; o
-    /// acumulado ficaria orfao da chave antiga. Sem esta dimensao o mesmo projeto
-    /// aberto nas duas contas -- o caso comum de quem tem duas -- somaria num
-    /// numero unico sem dono.
+    /// The same per-day keying as the other two, with the account **id** as the
+    /// key -- not the letter, which the machine's owner can rewrite at any time;
+    /// the totals would be orphaned under the old key. Without this dimension
+    /// the same project open in both accounts -- the common case for someone
+    /// with two -- would add up to a single number with no owner.
     var accounts: [String: [String: Bucket]] = [:]
 
-    /// Projeto e modelo por conta (dia -> conta -> nome). E o que deixa o painel
-    /// mostrar o custo so da conta selecionada, ou sem as ocultas, sem perder o
-    /// detalhamento.
+    /// Project and model per account (day -> account -> name). It is what lets
+    /// the panel show the cost of the selected account only, or without the
+    /// hidden ones, without losing the breakdown.
     var accountProjects: [String: [String: [String: Bucket]]] = [:]
     var accountModels: [String: [String: [String: Bucket]]] = [:]
 
-    /// Modelos sem preco na tabela. O painel avisa em vez de mostrar um total
-    /// que finge estar completo.
+    /// Models with no price in the table. The panel warns instead of showing a
+    /// total that pretends to be complete.
     var unpriced: Set<String> = []
     var scanned = false
 }
 
-/// Recorte pronto para a tela.
+/// A slice ready for the screen.
 struct CostReport {
     var total = Bucket()
     var byProject: [(name: String, bucket: Bucket)] = []
     var byModel: [(name: String, bucket: Bucket)] = []
     var byAccount: [(id: String, name: String, bucket: Bucket)] = []
-    var daily: [Double] = []     // custo por dia, do mais antigo ao mais novo
+    var daily: [Double] = []     // cost per day, oldest to newest
     var partial = false
 }
 
 extension CostStats {
-    /// `days` = 1 devolve so hoje. `accountLabels` traduz id -> letra na hora de
-    /// montar o recorte; id sem traducao nao entra, porque uma conta que sumiu
-    /// nao tem como ser nomeada na tela.
+    /// `days` = 1 returns today only. `accountLabels` translates id -> letter
+    /// when the slice is built; an id without a translation is left out,
+    /// because an account that disappeared cannot be named on screen.
     func report(days windowDays: Int, accountLabels: [String: String] = [:],
                 only: Set<String>? = nil) -> CostReport {
         let keys = CostStats.dayKeys(back: windowDays)
@@ -1767,9 +1794,9 @@ extension CostStats {
             .sorted { $0.bucket.cost > $1.bucket.cost }
         r.byModel = models.map { (name: $0.key, bucket: $0.value) }
             .sorted { $0.bucket.cost > $1.bucket.cost }
-        // Por letra, nao por custo: a ordem das contas e estavel no painel e uma
-        // lista de duas linhas que troca de ordem sozinha se le como dado mudando
-        // quando o que mudou foi so a soma.
+        // By letter, not by cost: the account order is stable in the panel, and
+        // a two-row list that reorders itself reads as data changing when all
+        // that changed was the sum.
         r.byAccount = accounts.compactMap { id, bucket in
             accountLabels[id].map { (id: id, name: $0, bucket: bucket) }
         }.sorted { $0.name < $1.name }
@@ -1777,7 +1804,7 @@ extension CostStats {
         return r
     }
 
-    /// Chaves de dia em ordem cronologica, terminando hoje.
+    /// Day keys in chronological order, ending today.
     static func dayKeys(back count: Int) -> [String] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
@@ -1792,24 +1819,24 @@ extension CostStats {
     }
 }
 
-/// Leitura dos transcripts do Claude Code (`~/.claude/projects/**/*.jsonl`).
+/// Reads the Claude Code transcripts (`~/.claude/projects/**/*.jsonl`).
 ///
-/// Zero rede e zero credencial: cada mensagem do assistente ja carrega o
-/// `usage` completo e o `cwd` do projeto. E a mesma fonte que os monitores de
-/// uso conhecidos usam.
+/// Zero network and zero credentials: every assistant message already carries
+/// the full `usage` and the project's `cwd`. It is the same source the well
+/// known usage monitors use.
 ///
-/// Os arquivos so crescem no fim, entao a leitura e por deslocamento: a primeira
-/// passada varre tudo, as seguintes leem so os bytes novos. Sem isso seriam
-/// 300MB reparseados a cada tick.
+/// The files only grow at the end, so reading is by offset: the first pass
+/// scans everything, the next ones read only the new bytes. Without that it
+/// would be 300MB reparsed on every tick.
 private enum Transcripts {
 
     struct Entry {
-        let key: String       // id da mensagem + requestId, para deduplicar
+        let key: String       // message id + requestId, for deduplication
         let day: String
         let project: String
         let model: String
-        /// Id da conta dona do transcript. Sai do config dir de onde o arquivo foi
-        /// lido -- o proprio registro nao diz de quem e.
+        /// Id of the account that owns the transcript. Comes from the config dir
+        /// the file was read from -- the record itself does not say whose it is.
         let account: String
         let bucket: Bucket
     }
@@ -1822,18 +1849,18 @@ private enum Transcripts {
     private static let blockSize = 512 * 1024
     private static let usageMarker = Data("\"usage\"".utf8)
 
-    /// Le de `offset` ate o fim, em blocos. Devolve o novo deslocamento, que
-    /// aponta para o fim da ultima linha *completa* -- uma linha pela metade
-    /// significa que o Claude Code esta escrevendo agora, e consumi-la perderia
-    /// o registro.
+    /// Reads from `offset` to the end, in blocks. Returns the new offset, which
+    /// points at the end of the last *complete* line -- a half line means
+    /// Claude Code is writing right now, and consuming it would lose the record.
     ///
-    /// Em blocos, e nao de uma vez, porque a primeira varredura passa por
-    /// centenas de MB: carregar arquivo inteiro deixava 200MB residentes num app
-    /// que so mostra um robo na barra.
+    /// In blocks, not all at once, because the first scan goes through hundreds
+    /// of MB: loading whole files left 200MB resident in an app that only shows
+    /// a robot in the bar.
     ///
-    /// E com `read(2)` em vez de `FileHandle.read(upToCount:)`. Nao e purismo --
-    /// medido nos mesmos 317MB de transcript: FileHandle chegou a 329MB de pico
-    /// e 1.81s; o POSIX fez 8.7MB e 0.11s. FileHandle segura tudo o que leu.
+    /// And with `read(2)` instead of `FileHandle.read(upToCount:)`. Not purism
+    /// -- measured on the same 317MB of transcripts: FileHandle peaked at 329MB
+    /// and 1.81s; POSIX did 8.7MB and 0.11s. FileHandle holds on to everything
+    /// it read.
     static func read(_ url: URL, from offset: UInt64, account: String) -> Chunk? {
         let descriptor = Darwin.open(url.path, O_RDONLY)
         guard descriptor >= 0 else { return nil }
@@ -1842,7 +1869,7 @@ private enum Transcripts {
 
         var chunk = Chunk(entries: [], offset: offset)
         var block = [UInt8](repeating: 0, count: blockSize)
-        var carry = Data()   // sobra do bloco anterior: linha cortada no meio
+        var carry = Data()   // leftover from the previous block: a line cut in half
 
         while true {
             let count = block.withUnsafeMutableBytes {
@@ -1854,9 +1881,9 @@ private enum Transcripts {
             buffer.append(contentsOf: block[0..<count])
             carry = Data()
 
-            // JSONSerialization devolve objetos Foundation autoreleased. Sem
-            // uma piscina por bloco eles ficam vivos ate o fim da varredura
-            // inteira -- medido: 110MB de pico contra 39MB.
+            // JSONSerialization returns autoreleased Foundation objects.
+            // Without a pool per block they stay alive until the end of the
+            // whole scan -- measured: 110MB peak versus 39MB.
             autoreleasepool {
                 var start = buffer.startIndex
                 while let newline = buffer[start...].firstIndex(of: 0x0A) {
@@ -1867,25 +1894,25 @@ private enum Transcripts {
                 }
                 carry = Data(buffer[start...])
             }
-            // `carry` (definido dentro da piscina) e o que sobrou sem \n: pode
-            // ser uma linha cortada pelo bloco ou uma escrita em andamento --
-            // so o proximo bloco diz qual.
+            // `carry` (set inside the pool) is what was left without a \n: it
+            // may be a line cut by the block or a write in progress -- only the
+            // next block tells which.
         }
 
-        // `carry` fica de fora de proposito: e a linha incompleta, e `offset`
-        // nao avancou sobre ela.
+        // `carry` is left out on purpose: it is the incomplete line, and
+        // `offset` did not move past it.
         return chunk
     }
 
     private static func parse(_ line: Data, account: String) -> Entry? {
-        // Filtro por bytes antes do JSON: a esmagadora maioria das linhas e
-        // input do usuario e nao tem usage nenhum.
+        // Byte filter before JSON: the vast majority of lines are user input
+        // with no usage at all.
         guard line.range(of: usageMarker) != nil,
               let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let message = obj["message"] as? [String: Any],
               let usage = message["usage"] as? [String: Any],
               let model = message["model"] as? String,
-              // "<synthetic>" e mensagem fabricada pelo proprio CLI: sem custo.
+              // "<synthetic>" is a message made up by the CLI itself: no cost.
               model != "<synthetic>",
               let stamp = obj["timestamp"] as? String,
               let date = Parse.date(stamp)
@@ -1900,8 +1927,8 @@ private enum Transcripts {
         b.output = num("output_tokens", usage)
         b.read = num("cache_read_input_tokens", usage)
 
-        // O TTL da escrita de cache muda o preco em 60%. Quando o detalhamento
-        // existe usamos ele; senao cai tudo em 5min, que e o padrao da API.
+        // The cache write TTL changes the price by 60%. When the breakdown
+        // exists we use it; otherwise everything falls into 5min, the API default.
         if let detail = usage["cache_creation"] as? [String: Any] {
             b.write5m = num("ephemeral_5m_input_tokens", detail)
             b.write1h = num("ephemeral_1h_input_tokens", detail)
@@ -1923,13 +1950,14 @@ private enum Transcripts {
 
 extension Transcripts {
 
-    /// O transcript de uma sessao e `<uuid>.jsonl` dentro da pasta do projeto.
-    /// Procurar pelo nome em vez de reconstruir o caminho a partir do `cwd` e de
-    /// proposito: a codificacao da pasta e destrutiva ("LP F1 Bolão" vira
-    /// "-Users-...-LP-F1-Bol-o") e nao da para desfazer. O UUID e unico.
+    /// A session's transcript is `<uuid>.jsonl` inside the project folder.
+    /// Searching by name instead of rebuilding the path from `cwd` is on
+    /// purpose: the folder encoding is lossy ("My Café App" becomes
+    /// "-Users-...-My-Caf--App") and cannot be undone. The UUID is unique.
     ///
-    /// A busca fica no `projects/` da conta da sessao: e onde o arquivo esta, e
-    /// varrer as arvores das outras contas seria procurar onde nao pode haver.
+    /// The search stays in the session account's `projects/`: that is where the
+    /// file is, and scanning the other accounts' trees would be looking where
+    /// it cannot be.
     static func transcript(sessionID: String, in root: URL) -> URL? {
         let fm = FileManager.default
         guard let dirs = try? fm.contentsOfDirectory(at: root,
@@ -1944,32 +1972,31 @@ extension Transcripts {
     private static let userMarker = Data("\"type\":\"user\"".utf8)
     private static let aiTitleMarker = Data("\"type\":\"ai-title\"".utf8)
 
-    /// Teto da varredura de cabeca. A primeira mensagem costuma estar nos
-    /// primeiros KB, mas uma conversa que comeca com print colado empurra ela
-    /// para depois de um base64 gordo -- 4MB cobre isso sem varrer um transcript
-    /// de 30MB.
+    /// Cap for the head scan. The first message is usually in the first KB, but
+    /// a conversation that starts with a pasted screenshot pushes it past a fat
+    /// base64 -- 4MB covers that without scanning a 30MB transcript.
     private static let titleScanCap = 4 * 1024 * 1024
 
-    /// Janela de cauda. O Claude Code reescreve a linha `ai-title` quase a cada
-    /// turno, entao qualquer pedaco recente do arquivo tem uma.
+    /// Tail window. Claude Code rewrites the `ai-title` line almost every turn,
+    /// so any recent piece of the file has one.
     private static let tailWindow = 256 * 1024
 
-    /// Titulo da conversa, na ordem de quem manda mais:
+    /// The conversation title, in order of precedence:
     ///
-    ///  1. `ai-title` mais recente -- o mesmo texto que a aba do editor mostra.
-    ///     Lido pela **cauda**, nao pela cabeca: o titulo e regerado conforme a
-    ///     conversa anda, e as duas versoes divergem. Visto num transcript aqui:
-    ///     no inicio "Resolver reprovação de produtos...", no fim "Resolver
-    ///     rejeição de produtos...". O do fim e o que a aba mostra.
-    ///  2. `ai-title` do inicio, se a cauda nao tiver nenhum.
-    ///  3. Primeira mensagem do usuario, para os transcripts sem titulo nenhum.
+    ///  1. The most recent `ai-title` -- the same text the editor tab shows.
+    ///     Read from the **tail**, not the head: the title is regenerated as the
+    ///     conversation goes on, and the two versions diverge. Seen in a real
+    ///     transcript: at the start "Fix product approval...", at the end "Fix
+    ///     product rejection...". The one at the end is what the tab shows.
+    ///  2. The `ai-title` from the start, if the tail has none.
+    ///  3. The user's first message, for transcripts with no title at all.
     static func conversationTitle(sessionID: String, in root: URL) -> String? {
         guard let url = transcript(sessionID: sessionID, in: root) else { return nil }
         if let recent = tailAITitle(url) { return recent }
         return headTitle(url)
     }
 
-    /// Le so o fim do arquivo. Custo constante, independente do tamanho.
+    /// Reads only the end of the file. Constant cost, regardless of size.
     private static func tailAITitle(_ url: URL) -> String? {
         let descriptor = Darwin.open(url.path, O_RDONLY)
         guard descriptor >= 0 else { return nil }
@@ -1991,9 +2018,9 @@ extension Transcripts {
         }
 
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
-        // Se a leitura comecou no meio do arquivo, a primeira "linha" e o rabo
-        // de uma linha anterior -- JSON invalido, mas descartar e mais honesto
-        // que deixar o parser engolir o erro.
+        // If the read started mid-file, the first "line" is the tail of a
+        // previous line -- invalid JSON, but dropping it is more honest than
+        // letting the parser swallow the error.
         if from > 0, !lines.isEmpty { lines.removeFirst() }
 
         for line in lines.reversed() {
@@ -2002,9 +2029,9 @@ extension Transcripts {
         return nil
     }
 
-    /// Varredura de cabeca: pega o primeiro `ai-title` e, na falta dele, a
-    /// primeira mensagem do usuario. Percorre ate achar um titulo de IA porque
-    /// ele vale mais que a mensagem, e vem depois dela no arquivo.
+    /// Head scan: takes the first `ai-title` and, failing that, the user's
+    /// first message. It keeps going until it finds an AI title because that
+    /// is worth more than the message, and comes after it in the file.
     private static func headTitle(_ url: URL) -> String? {
         let descriptor = Darwin.open(url.path, O_RDONLY)
         guard descriptor >= 0 else { return nil }
@@ -2052,7 +2079,7 @@ extension Transcripts {
         guard line.range(of: userMarker) != nil,
               let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               obj["type"] as? String == "user",
-              // Sidechain e turno de subagente: nao e o que voce digitou.
+              // Sidechain is a subagent turn: not what you typed.
               (obj["isSidechain"] as? Bool) != true,
               let message = obj["message"] as? [String: Any]
         else { return nil }
@@ -2062,21 +2089,21 @@ extension Transcripts {
         for block in blocks where block["type"] as? String == "text" {
             if let text = nonEmpty(block["text"] as? String ?? "") { return text }
         }
-        // Conversa que comeca so com imagem ou anexo: sem texto para titular.
+        // A conversation that starts with only an image or attachment: no text to title.
         return nil
     }
 
     private static let entrypointMarker = Data("\"entrypoint\":".utf8)
 
-    /// De onde a sessao foi aberta: `claude-vscode`, `claude-desktop`, `cli`.
+    /// Where the session was opened from: `claude-vscode`, `claude-desktop`, `cli`.
     ///
-    /// O Claude Code carimba isso em toda mensagem do usuario. E o unico dado que
-    /// separa duas sessoes do *mesmo* projeto abertas em superficies diferentes:
-    /// na arvore de processos elas sao gemeas -- mesmo cwd, mesmo nome de binario
-    /// -- e casar pelo cwd focaria a janela da outra.
+    /// Claude Code stamps this on every user message. It is the only data that
+    /// separates two sessions of the *same* project open on different
+    /// surfaces: in the process tree they are twins -- same cwd, same binary
+    /// name -- and matching by cwd would focus the other one's window.
     ///
-    /// Varredura de cabeca, com o mesmo teto do titulo: o carimbo esta na
-    /// primeira mensagem, e nao muda no resto da conversa.
+    /// Head scan, with the same cap as the title: the stamp is on the first
+    /// message, and does not change for the rest of the conversation.
     static func entrypoint(sessionID: String, in root: URL) -> String? {
         guard let url = transcript(sessionID: sessionID, in: root) else { return nil }
         let descriptor = Darwin.open(url.path, O_RDONLY)
@@ -2120,11 +2147,11 @@ extension Transcripts {
     }
 }
 
-/// Titulo da conversa -- o mesmo texto que a aba do editor mostra.
+/// The conversation title -- the same text the editor tab shows.
 ///
-/// Vem da linha `ai-title` do transcript, que o Claude Code reescreve conforme a
-/// conversa anda. Presente em 262 dos 284 transcripts aqui; os 22 sem ela caem
-/// na primeira mensagem do usuario.
+/// It comes from the transcript's `ai-title` line, which Claude Code rewrites
+/// as the conversation goes on. Present in 262 of 284 transcripts measured;
+/// the 22 without it fall back to the user's first message.
 final class SessionTitles {
     private struct Cached {
         var title: String?
@@ -2132,11 +2159,11 @@ final class SessionTitles {
     }
     private var cache: [String: Cached] = [:]
 
-    /// O titulo nao e fixo: ele e regerado conforme a conversa muda de assunto,
-    /// entao o cache expira em vez de congelar o primeiro que viu.
+    /// The title is not fixed: it is regenerated as the conversation changes
+    /// subject, so the cache expires instead of freezing the first one it saw.
     private let refresh: TimeInterval = 60
-    /// Mais curto para quem ainda nao tem titulo: sessao recem-criada nao tem
-    /// transcript em disco, e sem retentar ela ficaria pela pasta para sempre.
+    /// Shorter for sessions without a title yet: a brand new session has no
+    /// transcript on disk, and without retrying it would show the folder forever.
     private let retry: TimeInterval = 20
 
     func title(for sessionID: String, in root: URL) -> String? {
@@ -2150,8 +2177,8 @@ final class SessionTitles {
         return title
     }
 
-    /// Uma linha so, cortada em fronteira de palavra. O texto cru vem com
-    /// quebras e paragrafos inteiros; jogar isso na lista comeria o painel.
+    /// A single line, cut at a word boundary. The raw text comes with line
+    /// breaks and whole paragraphs; dropping that in the list would eat the panel.
     static func condense(_ raw: String, limit: Int = 72) -> String {
         let flat = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard flat.count > limit else { return flat }
@@ -2163,50 +2190,53 @@ final class SessionTitles {
     }
 }
 
-/// Traz a janela que hospeda a sessao para a frente.
+/// Brings the window hosting the session to the front.
 ///
-/// A cadeia toda parte do processo do Claude Code daquela sessao: o pai dele e o
-/// extension host, que e um por *janela* do editor -- e a porta que esse host
-/// escuta nomeia o `<porta>.lock` que diz qual pasta a janela tem aberta. Abrir
-/// essa pasta com o editor faz ele focar aquela janela, sem criar nenhuma.
+/// The whole chain starts from that session's Claude Code process: its parent
+/// is the extension host, one per editor *window* -- and the port that host
+/// listens on names the `<port>.lock` that says which folder the window has
+/// open. Opening that folder with the editor makes it focus that window,
+/// without creating any.
 ///
-/// Pedir qualquer outro caminho seria pior que nao pedir nada: o editor so
-/// reaproveita uma janela quando o caminho e *exatamente* a raiz dela, e quando
-/// nao casa ele abre uma janela nova, sem relacao com a sessao. Por isso, sem
-/// raiz confirmada, o app so ativa o editor.
+/// Asking for any other path would be worse than asking for nothing: the
+/// editor only reuses a window when the path is *exactly* its root, and when
+/// it does not match it opens a new window, unrelated to the session. So,
+/// without a confirmed root, the app only activates the editor.
 ///
-/// Sessao aberta no app nativo do Claude para no primeiro degrau dessa cadeia:
-/// ela nao tem extension host, nao escreve lock, e o app nao abre pasta. Da para
-/// dizer qual app hospeda -- e o clique traz ele para a frente --, mas nao qual
-/// janela. Ir alem exigiria a API de Acessibilidade, cuja permissao e amarrada a
-/// assinatura: sendo este app ad-hoc, ela cairia a cada rebuild.
+/// A session open in the native Claude app stops at the first step of that
+/// chain: it has no extension host, writes no lock, and the app does not open
+/// folders. We can tell which app hosts it -- and the click brings it to the
+/// front --, but not which window. Going further would need the Accessibility
+/// API, whose permission is tied to the code signature: with this app signed
+/// ad hoc, it would drop on every rebuild.
 enum Reveal {
 
-    /// `entrypoint` que o transcript carimba quando a sessao nasceu no app nativo.
+    /// The `entrypoint` the transcript stamps when the session was born in the native app.
     private static let desktopEntrypoint = "claude-desktop"
 
-    /// Descobrir a janela custa ~200 ms de `ps` e `lsof`. Medido: na main thread
-    /// isso e um engasgo visivel no painel, entao a busca sai da fila e so o
-    /// resultado volta para ela.
+    /// Finding the window costs ~200 ms of `ps` and `lsof`. Measured: on the
+    /// main thread that is a visible stutter in the panel, so the search leaves
+    /// the main queue and only the result comes back to it.
     static func session(_ session: Session) {
         DispatchQueue.global(qos: .userInitiated).async {
             let table = processTable()
-            // De que lado procurar. Sem isso, uma sessao do app nativo casaria
-            // pelo cwd com o processo do editor que tem a mesma pasta aberta --
-            // e o clique focaria a janela errada, de outra sessao.
+            // Which side to search. Without this, a native app session would
+            // match by cwd the editor process that has the same folder open --
+            // and the click would focus the wrong window, of another session.
             let desktop = Transcripts.entrypoint(sessionID: session.id,
                                                  in: session.configDir.appendingPathComponent("projects"))
                 == desktopEntrypoint
             let process = hostProcess(for: session, desktop: desktop, table)
-            // O app sai do processo *daquela* sessao. Com VS Code e Cursor
-            // abertos ao mesmo tempo, o primeiro da lista seria o de outra
-            // sessao -- e abrir a raiz no app errado abre janela nova nele.
+            // The app comes from *that* session's process. With VS Code and
+            // Cursor open at the same time, the first one in the list would be
+            // another session's -- and opening the root in the wrong app opens
+            // a new window there.
             let host = process.flatMap { editorBundle(hosting: $0.host, table) }
                 ?? anyHost(table, desktop: desktop)
-            // Sessao do app nativo nao tem janela por pasta: nenhum lock a
-            // descreve, e mandar uma pasta para o app do Claude nao foca nada.
-            // Sem raiz, o clique so traz o app para a frente -- que e o mais
-            // longe que da para ir sem a API de Acessibilidade.
+            // A native app session has no per-folder window: no lock describes
+            // it, and sending a folder to the Claude app focuses nothing.
+            // Without a root, the click only brings the app to the front --
+            // as far as one can go without the Accessibility API.
             let root = (host == nil || desktop)
                 ? nil : windowRoot(for: session, process, table)
             DispatchQueue.main.async { focus(session, host: host, root: root) }
@@ -2215,8 +2245,8 @@ enum Reveal {
 
     private static func focus(_ session: Session, host: URL?, root: URL?) {
         guard let host else {
-            // Sessao de terminal, ou app fechado: nao ha janela para focar.
-            // Revelar a pasta e honesto; abrir um editor a esmo nao seria.
+            // A terminal session, or the app is closed: no window to focus.
+            // Revealing the folder is honest; opening an editor at random is not.
             guard !session.cwd.isEmpty,
                   FileManager.default.fileExists(atPath: session.cwd) else { return }
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.cwd)])
@@ -2226,8 +2256,8 @@ enum Reveal {
         config.activates = true
 
         guard let root else {
-            // Sessao ja encerrada, pasta que nenhuma janela tem aberta, ou app
-            // nativo: cai na ultima janela usada em vez de arriscar abrir uma nova.
+            // Session already ended, a folder no window has open, or the native
+            // app: fall back to the last used window instead of risking a new one.
             NSWorkspace.shared.openApplication(at: host, configuration: config,
                                                completionHandler: nil)
             return
@@ -2236,23 +2266,24 @@ enum Reveal {
                                 configuration: config, completionHandler: nil)
     }
 
-    /// Um processo do Claude Code e quem o hospeda.
+    /// A Claude Code process and whoever hosts it.
     private struct Proc {
         let pid: Int
-        /// O pai: o extension host da janela, ou o helper com que o app do Claude
-        /// lanca o binario. Nos dois casos e por ele que se chega ao bundle.
+        /// The parent: the window's extension host, or the helper the Claude app
+        /// launches the binary with. Either way it is the path to the bundle.
         let host: Int
         let command: String
-        /// Sessao do app nativo do Claude, nao de um editor. Muda o que da para
-        /// focar: o app nao abre pasta, entao nao ha janela a mirar -- so o app.
+        /// A native Claude app session, not an editor one. Changes what can be
+        /// focused: the app does not open folders, so there is no window to
+        /// target -- only the app.
         let desktop: Bool
     }
 
-    /// Uma passada de `ps`, compartilhada por todo o resto.
+    /// One `ps` pass, shared by everything else.
     private struct Table {
-        /// pid -> linha de comando. So para subir do host ate o bundle `.app`.
+        /// pid -> command line. Only to climb from the host up to the `.app` bundle.
         var commands: [Int: String] = [:]
-        /// Os processos do Claude Code, com o host de cada um.
+        /// The Claude Code processes, with each one's host.
         var sessions: [Proc] = []
     }
 
@@ -2269,87 +2300,91 @@ enum Reveal {
                 table.sessions.append(Proc(pid: pid, host: ppid, command: command, desktop: false))
             } else if command.contains("/claude-code/"),
                       command.contains("/claude.app/Contents/MacOS/claude") {
-                // O app do Claude nao embute o Claude Code: guarda o binario em
-                // ~/Library/Application Support/Claude/claude-code/<versao>/ e o
-                // lanca por um helper de dentro do proprio bundle -- por isso o
-                // marcador do editor nunca casava com essas sessoes.
+                // The Claude app does not embed Claude Code: it keeps the binary
+                // in ~/Library/Application Support/Claude/claude-code/<version>/
+                // and launches it through a helper inside its own bundle -- which
+                // is why the editor marker never matched these sessions.
                 table.sessions.append(Proc(pid: pid, host: ppid, command: command, desktop: true))
             }
         }
-        // Esse helper repete a linha de comando inteira do binario como argumento,
-        // entao casa com o mesmo marcador e entra na lista como se fosse sessao.
-        // Quem e pai de outro processo da lista e wrapper: o filho e a sessao.
+        // That helper repeats the binary's whole command line as an argument,
+        // so it matches the same marker and joins the list as if it were a
+        // session. Whoever is the parent of another listed process is a
+        // wrapper: the child is the session.
         let wrappers = Set(table.sessions.filter(\.desktop).map(\.host))
         table.sessions.removeAll { $0.desktop && wrappers.contains($0.pid) }
         return table
     }
 
-    /// Sobe do extension host ate o bundle `.app` que o contem.
+    /// Climbs from the extension host up to the `.app` bundle that contains it.
     ///
-    /// Sem tabela de nomes de editor: o caminho do processo ja diz qual app e,
-    /// entao VS Code, Cursor, Windsurf ou qualquer fork funcionam sem o app
-    /// precisar conhece-los.
+    /// No table of editor names: the process path already says which app it
+    /// is, so VS Code, Cursor, Windsurf or any fork work without the app
+    /// having to know them.
     private static func editorBundle(hosting host: Int, _ table: Table) -> URL? {
         guard let command = table.commands[host],
               let marker = command.range(of: ".app/Contents/") else { return nil }
-        // Primeira ocorrencia: em ".../Visual Studio Code.app/Contents/
-        // Frameworks/Code Helper (Plugin).app/..." isso da o bundle externo.
+        // First occurrence: in ".../Visual Studio Code.app/Contents/
+        // Frameworks/Code Helper (Plugin).app/..." this gives the outer bundle.
         let bundle = String(command[command.startIndex..<marker.lowerBound]) + ".app"
         guard FileManager.default.fileExists(atPath: bundle) else { return nil }
         return URL(fileURLWithPath: bundle)
     }
 
-    /// Qualquer app do mesmo lado com Claude Code rodando. So para o caso em que
-    /// a sessao nao tem mais processo: ai nao ha o que focar, e o clique vira
-    /// "traz o app para a frente". Do mesmo lado, sempre: cair no editor porque
-    /// a sessao do app nativo acabou seria trocar a janela sem avisar.
+    /// Any app on the same side with Claude Code running. Only for when the
+    /// session has no process anymore: then there is nothing to focus, and the
+    /// click becomes "bring the app to the front". Always on the same side:
+    /// falling back to the editor because the native app session ended would
+    /// switch windows without warning.
     private static func anyHost(_ table: Table, desktop: Bool) -> URL? {
         table.sessions.lazy.filter { $0.desktop == desktop }
             .compactMap { editorBundle(hosting: $0.host, table) }.first
     }
 
-    /// A pasta que a janela daquela sessao tem aberta -- ou nil, se nao der para
-    /// afirmar. Nil e um resultado legitimo: melhor ativar o editor do que
-    /// chutar um caminho e ganhar uma janela nova.
+    /// The folder that session's window has open -- or nil, if it cannot be
+    /// asserted. Nil is a legitimate result: better to activate the editor
+    /// than guess a path and get a new window.
     private static func windowRoot(for session: Session,
                                    _ process: Proc?,
                                    _ table: Table) -> URL? {
         if let host = process?.host, let port = listeningPort(of: host),
            let folders = folders(inLock: lock(port: port, in: session.configDir)), !folders.isEmpty {
-            // Aqui a janela ja esta certa: qualquer raiz dela foca ela. A que
-            // contem o cwd e a preferida; sem nenhuma (multi-root), a primeira,
-            // que e a raiz pela qual o editor nomeia a janela.
+            // Here the window is already right: any of its roots focuses it.
+            // The one containing the cwd is preferred; with none (multi-root),
+            // the first, which is the root the editor names the window after.
             let root = containing(session.cwd, in: folders) ?? folders[0]
             return URL(fileURLWithPath: root)
         }
-        // Host sem porta viva: acontece quando a janela recarrega a extensao e o
-        // lock antigo envelhece antes de o novo subir. Cair para as raizes de
-        // *todas* as janelas ainda respeita a regra que importa -- so se abre
-        // raiz de janela conhecida, nunca um caminho solto. Sem conter o cwd,
-        // porem, nao ha o que deduzir: aqui a primeira raiz seria a janela de
-        // outro projeto, entao nil e a resposta.
+        // A host without a live port: happens when the window reloads the
+        // extension and the old lock ages before the new one comes up. Falling
+        // back to the roots of *all* windows still respects the rule that
+        // matters -- only a known window root is opened, never a loose path.
+        // Without containing the cwd, though, there is nothing to infer: here
+        // the first root would be another project's window, so nil is the
+        // answer.
         guard let root = containing(session.cwd, in: openWindowRoots(in: session.configDir))
         else { return nil }
         return URL(fileURLWithPath: root)
     }
 
-    /// A raiz que contem aquele `cwd`, se alguma. Empate entre aninhadas vai
-    /// para a mais especifica, para nested workspace nao virar a raiz errada.
+    /// The root that contains that `cwd`, if any. A tie between nested ones
+    /// goes to the most specific, so a nested workspace does not become the
+    /// wrong root.
     private static func containing(_ cwd: String, in folders: [String]) -> String? {
         guard !cwd.isEmpty else { return nil }
         let cwd = URL(fileURLWithPath: cwd).resolvingSymlinksInPath().path
         var best: (folder: String, depth: Int)?
         for folder in folders {
             let root = URL(fileURLWithPath: folder).resolvingSymlinksInPath().path
-            // Prefixo de *componente*: "/a/b" cobre "/a/b/c", nunca "/a/bc".
+            // A *component* prefix: "/a/b" covers "/a/b/c", never "/a/bc".
             guard cwd == root || cwd.hasPrefix(root + "/") else { continue }
             if best == nil || root.count > best!.depth { best = (folder, root.count) }
         }
         return best?.folder
     }
 
-    /// Raizes de todas as janelas com Claude Code **daquela conta**, lidas dos
-    /// locks em disco.
+    /// Roots of all windows with Claude Code **of that account**, read from the
+    /// locks on disk.
     private static func openWindowRoots(in configDir: URL) -> [String] {
         let dir = configDir.appendingPathComponent("ide")
         let locks = (try? FileManager.default.contentsOfDirectory(
@@ -2358,16 +2393,17 @@ enum Reveal {
             .flatMap { folders(inLock: $0) ?? [] }
     }
 
-    /// Acha o processo do Claude Code daquela sessao.
+    /// Finds that session's Claude Code process.
     ///
-    /// `--resume=<id>` e exato, mas so existe em conversa retomada; conversa
-    /// nova nao carrega o id em lugar nenhum da linha de comando. Ai o criterio
-    /// e o `cwd` do processo, que casa a sessao com a janela mesmo quando o cwd
-    /// nao e a raiz dela -- justamente o caso que o casamento por caminho errava.
+    /// `--resume=<id>` is exact, but only exists for a resumed conversation; a
+    /// new conversation does not carry the id anywhere in the command line.
+    /// Then the criterion is the process's `cwd`, which matches the session
+    /// with the window even when the cwd is not its root -- exactly the case
+    /// the path matching got wrong.
     ///
-    /// A busca ja entra restrita a um lado (editor ou app nativo): o cwd sozinho
-    /// nao distingue as duas superficies com o mesmo projeto aberto, e o binario
-    /// do app nativo nem carrega `--resume`.
+    /// The search is already restricted to one side (editor or native app):
+    /// the cwd alone does not tell apart two surfaces with the same project
+    /// open, and the native app's binary does not even carry `--resume`.
     private static func hostProcess(for session: Session, desktop: Bool, _ table: Table) -> Proc? {
         let candidates = table.sessions.filter { $0.desktop == desktop }
         if let exact = candidates.first(where: { $0.command.contains("--resume=" + session.id) }) {
@@ -2379,8 +2415,8 @@ enum Reveal {
         return candidates.first { cwds[$0.pid] == target }
     }
 
-    /// `cwd` de cada pid, numa chamada so. `-F` é o formato estavel do `lsof`:
-    /// uma linha por campo, prefixada pela letra do campo (`p` pid, `n` nome).
+    /// The `cwd` of each pid, in a single call. `-F` is `lsof`'s stable format:
+    /// one line per field, prefixed by the field letter (`p` pid, `n` name).
     private static func workingDirectories(of pids: [Int]) -> [Int: String] {
         let list = pids.map(String.init).joined(separator: ",")
         guard let out = run("/usr/sbin/lsof", ["-a", "-d", "cwd", "-Fn", "-p", list]) else { return [:] }
@@ -2396,7 +2432,7 @@ enum Reveal {
         return result
     }
 
-    /// A porta TCP que o extension host escuta. E o nome do lock daquela janela.
+    /// The TCP port the extension host listens on. It is the name of that window's lock.
     private static func listeningPort(of pid: Int) -> String? {
         guard let out = run("/usr/sbin/lsof",
                             ["-a", "-p", "\(pid)", "-iTCP", "-sTCP:LISTEN", "-nP", "-Fn"]) else { return nil }
@@ -2409,18 +2445,18 @@ enum Reveal {
         return nil
     }
 
-    /// `<config dir>/ide/<porta>.lock` -- o da conta da sessao, nao o da padrao.
-    /// Cada conta do Claude Code escreve os locks dela dentro do proprio config
-    /// dir; procurar no lugar errado nao acharia nada, ou acharia a janela de uma
-    /// sessao de outra conta.
+    /// `<config dir>/ide/<port>.lock` -- the session account's, not the
+    /// default's. Each Claude Code account writes its locks inside its own
+    /// config dir; looking in the wrong place would find nothing, or would find
+    /// the window of another account's session.
     private static func lock(port: String, in configDir: URL) -> URL {
         configDir.appendingPathComponent("ide/\(port).lock")
     }
 
-    /// Le `~/.claude/ide/<porta>.lock`, que a integracao do Claude Code escreve
-    /// com os `workspaceFolders` da janela. Arquivo que ja esta no disco; le-se
-    /// so esse campo -- nada aqui abre a conexao que o lock anuncia nem toca no
-    /// `authToken` que ele carrega.
+    /// Reads `~/.claude/ide/<port>.lock`, which the Claude Code integration
+    /// writes with the window's `workspaceFolders`. A file already on disk;
+    /// only that field is read -- nothing here opens the connection the lock
+    /// announces nor touches the `authToken` it carries.
     private static func folders(inLock lock: URL) -> [String]? {
         guard let data = try? Data(contentsOf: lock),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -2442,23 +2478,23 @@ enum Reveal {
     }
 }
 
-/// Acumula os transcripts. Vive na fila de IO do Store; nada aqui toca a main.
+/// Accumulates the transcripts. Lives on the Store's IO queue; nothing here touches main.
 private final class CostScanner {
     private var cursors: [String: UInt64] = [:]
     private var seen = Set<String>()
     private(set) var stats = CostStats()
 
-    /// Ignora arquivo parado ha mais de 35 dias: a janela maior que o painel
-    /// mostra e 30, e sem esse corte a primeira passada varreria o historico
-    /// inteiro da maquina.
+    /// Ignores files untouched for more than 35 days: the largest window the
+    /// panel shows is 30, and without this cutoff the first pass would scan
+    /// the machine's whole history.
     private let horizon: TimeInterval = 60 * 60 * 24 * 35
 
-    /// Varre o `projects/` de cada conta. `true` se algo mudou -- so entao vale
-    /// republicar para a UI.
+    /// Scans each account's `projects/`. `true` if something changed -- only
+    /// then is it worth republishing to the UI.
     ///
-    /// Os cursores sao indexados por caminho absoluto, entao duas contas nunca
-    /// disputam o mesmo: incluir uma conta nova e aditivo, e a leitura
-    /// incremental das que ja estavam continua de onde parou.
+    /// The cursors are keyed by absolute path, so two accounts never compete
+    /// for the same one: adding a new account is additive, and the incremental
+    /// read of the existing ones continues where it stopped.
     @discardableResult
     func scan(roots: [(id: String, url: URL)]) -> Bool {
         let fm = FileManager.default
@@ -2478,7 +2514,7 @@ private final class CostScanner {
                 let path = url.path
                 var offset = cursors[path] ?? 0
 
-                // Arquivo encolheu: foi reescrito, nao apendado. Recomeca do zero.
+                // The file shrank: it was rewritten, not appended. Start over.
                 if size < offset { offset = 0 }
                 guard size > offset else { continue }
 
@@ -2505,9 +2541,9 @@ private final class CostScanner {
     }
 }
 
-// MARK: - Preferencias
+// MARK: - Preferences
 
-/// Modo de exibicao do item da menu bar.
+/// Display mode of the menu bar item.
 enum BarMode: String, CaseIterable, Identifiable {
     case iconOnly, percent, resetTimer, percentAndReset, costToday
 
@@ -2515,21 +2551,22 @@ enum BarMode: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .iconOnly:        return "Só o robô"
-        case .percent:         return "Uso da sessão (5h)"
-        case .resetTimer:      return "Tempo até reiniciar"
-        case .percentAndReset: return "Uso + tempo até reiniciar"
-        case .costToday:       return "Custo de hoje"
+        case .iconOnly:        return "Robot only"
+        case .percent:         return "5h session usage"
+        case .resetTimer:      return "Time until reset"
+        case .percentAndReset: return "Usage + reset timer"
+        case .costToday:       return "Today's cost"
         }
     }
 }
 
-/// Como a menu bar sinaliza limite alto.
+/// How the menu bar signals a high limit.
 ///
-/// O problema e que o fundo ali e o wallpaper, nao uma superficie controlada:
-/// texto colorido depende de sorte com o que estiver atras. `.badge` resolve
-/// levando o proprio fundo -- e o unico que garante contraste sobre qualquer
-/// papel de parede, e por isso e o padrao.
+/// The problem is that the background there is the wallpaper, not a
+/// controlled surface: colored text depends on luck with whatever is behind
+/// it. `.badge` solves it by bringing its own background -- it is the only one
+/// that guarantees contrast over any wallpaper, and that is why it is the
+/// default.
 enum BarEmphasis: String, CaseIterable, Identifiable {
     case badge, tint, plain
 
@@ -2537,22 +2574,22 @@ enum BarEmphasis: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .badge: return "Destaque: etiqueta"
-        case .tint:  return "Destaque: cor no número"
-        case .plain: return "Destaque: nenhum"
+        case .badge: return "Highlight: badge"
+        case .tint:  return "Highlight: colored number"
+        case .plain: return "Highlight: none"
         }
     }
 }
 
-/// A unica coisa que este app escreve em disco, e nao e em `~/.claude`:
-/// UserDefaults, em ~/Library/Preferences/local.claudebar.plist. Preferencia de
-/// exibicao precisa sobreviver ao relaunch; nada mais e persistido, e nenhuma
-/// dessas chaves toca dado de uso ou credencial.
+/// The only thing this provider writes to disk, and not in `~/.claude`:
+/// UserDefaults (in AIStatus, the io.github.mbcfranco.aistatus.claude suite).
+/// Display preferences must survive a relaunch; nothing else is persisted, and
+/// none of these keys touch usage data or credentials.
 final class Settings: ObservableObject {
     static let shared = Settings()
     #if EMBEDDED
-    // Dentro do app unificado (AIStatus) cada fonte guarda as preferencias no
-    // proprio dominio -- o mesmo do app avulso --, sem colidir com as outras.
+    // Inside the unified app (AIStatus) each provider keeps its preferences in
+    // its own domain, without colliding with the others.
     private let store = UserDefaults(suiteName: "io.github.mbcfranco.aistatus.claude") ?? .standard
     #else
     private let store = UserDefaults.standard
@@ -2561,23 +2598,24 @@ final class Settings: ObservableObject {
     @Published var barMode: BarMode {
         didSet { store.set(barMode.rawValue, forKey: "barMode") }
     }
-    /// Qual conta a menu bar mostra: a da sessao ativa, as duas empilhadas, ou
-    /// uma fixa. Guardado como String porque o valor de "fixa" e o id de uma
-    /// conta -- que so existe em tempo de execucao e nao cabe num enum.
+    /// Which account the menu bar shows: the active session's, both stacked, or
+    /// a pinned one. Stored as a String because the "pinned" value is an
+    /// account id -- which only exists at runtime and does not fit an enum.
     @Published var barAccount: String {
         didSet { store.set(barAccount, forKey: "barAccount") }
     }
 
-    /// Como o limite alto aparece na menu bar. Ver BarEmphasis.
+    /// How a high limit shows in the menu bar. See BarEmphasis.
     @Published var barEmphasis: BarEmphasis {
         didSet { store.set(barEmphasis.rawValue, forKey: "barEmphasis") }
     }
 
-    /// Letra e nome que o dono da maquina deu a cada conta, por id.
+    /// Letter and name the machine's owner gave each account, by id.
     ///
-    /// "P" e "E" sao so o padrao posicional -- servem para quem tem uma pessoal e
-    /// uma da empresa e nao servem para mais ninguem. Quem tem duas contas de
-    /// cliente, ou tres, precisa escrever a propria legenda.
+    /// "P" and "E" are only the positional default (primary, extra) -- they
+    /// suit someone with one personal account and one work account and nobody
+    /// else. Someone with two client accounts, or three, needs to write their
+    /// own legend.
     @Published var accountTags: [String: String] {
         didSet { store.set(accountTags, forKey: "accountTags") }
     }
@@ -2585,26 +2623,26 @@ final class Settings: ObservableObject {
         didSet { store.set(accountNames, forKey: "accountNames") }
     }
 
-    /// Renomear inline (o mesmo do GeminiStatus): so o nome. Vazio volta ao e-mail.
+    /// Inline rename (same as the Gemini provider): the name only. Empty goes back to the e-mail.
     func setName(_ name: String, for id: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { accountNames.removeValue(forKey: id) } else { accountNames[id] = name }
     }
 
-    /// Conta que o painel mostra (id). Nil = "Todas". Fica salva: sobrevive a
-    /// fechar o painel e a reiniciar o app.
+    /// The account the panel shows (id). Nil = "All". It is saved: it survives
+    /// closing the panel and restarting the app.
     @Published var selectedAccount: String? {
         didSet { store.set(selectedAccount, forKey: "selectedAccount") }
     }
 
-    /// Contas ocultas (ids). Somem do painel, da barra, das sessoes e do custo.
+    /// Hidden accounts (ids). They disappear from the panel, bar, sessions and cost.
     @Published var hiddenAccounts: Set<String> {
         didSet { store.set(Array(hiddenAccounts).sorted(), forKey: "hiddenAccounts") }
     }
 
     func isHidden(_ id: String) -> Bool { hiddenAccounts.contains(id) }
 
-    /// Ocultar a propria conta selecionada volta o painel para "Todas".
+    /// Hiding the selected account itself takes the panel back to "All".
     func setHidden(_ hidden: Bool, for id: String) {
         if hidden {
             hiddenAccounts.insert(id)
@@ -2620,26 +2658,27 @@ final class Settings: ObservableObject {
     @Published var listHeight: Double {
         didSet { store.set(listHeight, forKey: "listHeight") }
     }
-    /// Ligada por padrao, mas desligavel: mexer o icone custa ~2.6% de CPU
-    /// enquanto o Claude trabalha, e num notebook isso e bateria. Quem preferir
-    /// a barra parada nao deveria ter que editar codigo.
+    /// On by default, but it can be turned off: moving the icon costs ~2.6% CPU
+    /// while Claude works, and on a laptop that is battery. Whoever prefers a
+    /// still bar should not have to edit code.
     @Published var animateIcon: Bool {
         didSet { store.set(animateIcon, forKey: "animateIcon") }
     }
 
-    /// Segue a conta da sessao que o robo esta descrevendo. E o padrao: com duas
-    /// contas, a que voce esta usando agora e quase sempre a que voce quer ver.
+    /// Follows the account of the session the robot is describing. The default:
+    /// with two accounts, the one you are using right now is almost always the
+    /// one you want to see.
     static let barAccountActive = "active"
-    /// As duas contas, uma sobre a outra, em corpo menor.
+    /// Both accounts, one above the other, in a smaller font.
     static let barAccountBoth = "both"
 
     static let minListHeight: Double = 70
     static let maxListHeight: Double = 420
 
     private init() {
-        // Fallback tambem cobre a migracao: quem tinha "percentAndCount"
-        // salvo -- o antigo padrao -- cai em `.percent`, que e o que aquele
-        // modo virou quando a contagem saiu da barra.
+        // The fallback also covers the migration: whoever had "percentAndCount"
+        // saved -- the old default -- lands on `.percent`, which is what that
+        // mode became when the count left the bar.
         barMode = BarMode(rawValue: store.string(forKey: "barMode") ?? "") ?? .percent
         barAccount = store.string(forKey: "barAccount") ?? Settings.barAccountActive
         barEmphasis = BarEmphasis(rawValue: store.string(forKey: "barEmphasis") ?? "") ?? .badge
@@ -2654,31 +2693,31 @@ final class Settings: ObservableObject {
     }
 }
 
-// MARK: - Icone da menu bar
+// MARK: - Menu bar icon
 
-/// Cadencia de redesenho do icone. Fica fora do Store de proposito: o painel nao
-/// precisa re-renderizar dez vezes por segundo so porque o robo esta mexendo.
+/// Icon redraw cadence. It lives outside the Store on purpose: the panel does
+/// not need to re-render ten times a second just because the robot is moving.
 final class Pulse: ObservableObject {
-    /// Segundos desde que a animacao comecou. Todo movimento e derivado daqui,
-    /// nao de um contador de quadros -- assim um tick atrasado desloca a fase em
-    /// vez de engasgar o movimento.
+    /// Seconds since the animation started. All motion derives from this, not
+    /// from a frame counter -- so a late tick shifts the phase instead of
+    /// stuttering the motion.
     @Published private(set) var phase: Double = 0
 
     private var timer: Timer?
     private var startedAt = Date()
     private var interval: TimeInterval = 0
 
-    /// 2fps, e nao os 10 que a animacao pediria.
+    /// 2fps, not the 10 the animation would ask for.
     ///
-    /// Nao e economia de estimacao: medido nesta maquina, cada quadro por
-    /// segundo do item custa ~1% de CPU **contínuo**, e o gargalo e a propria
-    /// menu bar, nao o SwiftUI -- um NSStatusItem cru a 10fps deu 7.6% contra
-    /// 10.9% do MenuBarExtra, entao trocar de arquitetura nao compraria nada.
-    /// A 10fps isso seriam 10% de CPU pelas horas em que o Claude trabalha.
+    /// It is not savings by estimate: measured on this machine, each frame per
+    /// second of the item costs ~1% **continuous** CPU, and the bottleneck is
+    /// the menu bar itself, not SwiftUI -- a raw NSStatusItem at 10fps gave
+    /// 7.6% versus 10.9% for MenuBarExtra, so switching architecture would buy
+    /// nothing. At 10fps that would be 10% CPU for the hours Claude works.
     ///
-    /// A 2fps o movimento tem que ser discreto (ver drawRobot): uma senoide
-    /// amostrada tao devagar le como tremor, um ciclo de quatro poses le como
-    /// intencao.
+    /// At 2fps the motion has to be discrete (see drawRobot): a sine wave
+    /// sampled that slowly reads as a tremor, a four-pose cycle reads as
+    /// intent.
     func sync(with state: SessionState) {
         var wanted: TimeInterval = 0
         if Settings.shared.animateIcon {
@@ -2687,8 +2726,8 @@ final class Pulse: ObservableObject {
             case .done, .idle: wanted = 0
             }
         }
-        // Compara o intervalo, nao o estado: assim desligar a animacao nas
-        // preferencias tambem para o timer, sem um caminho separado.
+        // Compare the interval, not the state: that way turning the animation
+        // off in the preferences also stops the timer, without a separate path.
         guard wanted != interval else { return }
         interval = wanted
 
@@ -2705,8 +2744,8 @@ final class Pulse: ObservableObject {
             guard let self = self else { return }
             self.phase = Date().timeIntervalSince(self.startedAt)
         }
-        // .common pelo mesmo motivo do timer do Store: no modo .default a
-        // animacao congelaria enquanto o painel esta aberto.
+        // .common for the same reason as the Store's timer: in .default mode
+        // the animation would freeze while the panel is open.
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -2714,33 +2753,32 @@ final class Pulse: ObservableObject {
     deinit { timer?.invalidate() }
 }
 
-/// O que aparece na menu bar e um NSImage desenhado aqui, nao uma `HStack` de
-/// SwiftUI.
+/// What shows in the menu bar is an NSImage drawn here, not a SwiftUI `HStack`.
 ///
-/// O motivo e o alinhamento. O label de `MenuBarExtra` e disposto pelo SwiftUI
-/// com a metrica de fonte dele: o simbolo e o texto ganham alturas de linha
-/// diferentes e o conjunto assenta alguns pontos fora do eixo dos vizinhos, que
-/// sao NSImage centralizados pelo AppKit. Entregando um NSImage pronto de altura
-/// fixa (18pt, o padrao de item de menu bar), quem centraliza volta a ser o
-/// AppKit -- a mesma conta que todo mundo faz.
+/// The reason is alignment. The `MenuBarExtra` label is laid out by SwiftUI
+/// with its own font metrics: the symbol and the text get different line
+/// heights and the whole thing sits a few points off its neighbors' axis,
+/// which are NSImages centered by AppKit. Handing over a ready NSImage of fixed
+/// height (18pt, the menu bar item standard), AppKit does the centering again
+/// -- the same math everyone does.
 enum MenuIcon {
-    /// Altura do item. 18pt e o padrao: cabe nos 22pt da menu bar classica e nos
-    /// 24pt das telas com notch sem ser recortado nem reescalado.
+    /// Item height. 18pt is the standard: it fits the classic 22pt menu bar and
+    /// the 24pt of notched screens without being clipped or rescaled.
     static let height: CGFloat = 18
     private static let robotWidth: CGFloat = 14
     private static let gap: CGFloat = 4.5
-    /// Respiro entre o texto e a borda da etiqueta.
+    /// Breathing room between the text and the badge edge.
     private static let badgePadding: CGFloat = 3.5
 
-    /// Digitos monoespacados para a porcentagem nao dancar de largura a cada
-    /// ponto percentual -- o item inteiro tremeria na menu bar.
+    /// Monospaced digits so the percentage does not change width on every
+    /// percentage point -- the whole item would jitter in the menu bar.
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
 
-    /// Corpo das duas linhas do modo "ambas". 12pt nao cabe duas vezes em 18pt de
-    /// altura -- duas linhas dessas pedem 24pt e seriam recortadas pela barra.
-    /// 8.5pt com peso semibold cabe com folga de 1pt e continua legivel: o peso
-    /// compensa o tamanho, que e o mesmo truque dos indicadores nativos que
-    /// empilham duas informacoes (bateria com porcentagem, por exemplo).
+    /// Font of the two lines in "both" mode. 12pt does not fit twice in 18pt of
+    /// height -- two such lines need 24pt and would be clipped by the bar.
+    /// 8.5pt semibold fits with 1pt to spare and stays readable: the weight
+    /// makes up for the size, the same trick native indicators use when they
+    /// stack two pieces of information (battery with percentage, for example).
     private static let stackedFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
 
     static func image(state: SessionState, lines: [BarLine], phase: Double) -> NSImage {
@@ -2749,8 +2787,8 @@ enum MenuIcon {
             NSAttributedString(string: $0.text,
                                attributes: [.font: face, .foregroundColor: $0.color])
         }
-        // A etiqueta cresce para os lados; a largura do item tem que contar com
-        // isso, ou o fundo sairia cortado na borda do NSImage.
+        // The badge grows sideways; the item width has to account for that, or
+        // the background would be cut at the NSImage edge.
         let hasBadge = lines.contains { $0.badge != nil }
         let textWidth = labels.map { ceil($0.size().width) }.max() ?? 0
         let boxWidth = textWidth > 0 ? textWidth + (hasBadge ? badgePadding * 2 : 0) : 0
@@ -2758,24 +2796,23 @@ enum MenuIcon {
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             drawRobot(state: state, phase: phase)
-            // A altura e dividida em tantas faixas quantas forem as linhas, e
-            // cada uma e centralizada dentro da sua faixa -- pela altura de
-            // caixa-alta, nao pela altura de linha: e o que faz o "54%" bater com
-            // o texto dos vizinhos da barra, ja que ascender e descender carregam
-            // folga que nao aparece.
+            // The height is split into as many bands as there are lines, and
+            // each is centered within its band -- by cap height, not line
+            // height: that is what lines "54%" up with the neighbors' text in
+            // the bar, since ascender and descender carry slack that does not
+            // show.
             let band = height / CGFloat(max(labels.count, 1))
             for (index, label) in labels.enumerated() {
-                // De cima para baixo: a primeira conta e a primeira linha.
+                // Top to bottom: the first account is the first line.
                 let bottom = height - band * CGFloat(index + 1)
                 let baseline = bottom + (band - face.capHeight) / 2
                 var x = robotWidth + gap
                 if hasBadge { x += badgePadding }
 
                 if let badge = lines[index].badge {
-                    // Altura da etiqueta: a caixa-alta mais um respiro, sem nunca
-                    // encostar na borda da faixa -- duas etiquetas empilhadas
-                    // precisam de um fio entre elas para nao lerem como um bloco
-                    // so.
+                    // Badge height: the cap height plus some room, never
+                    // touching the band edge -- two stacked badges need a hairline
+                    // between them so they do not read as a single block.
                     let boxH = min(band - 1, face.capHeight + 5)
                     let boxW = ceil(label.size().width) + badgePadding * 2
                     let box = NSRect(x: x - badgePadding, y: bottom + (band - boxH) / 2,
@@ -2787,30 +2824,30 @@ enum MenuIcon {
             }
             return true
         }
-        // O handler roda a cada draw, e nao uma vez so: `NSColor.labelColor` e
-        // resolvido contra a aparencia da menu bar na hora. Sem isso, alternar
-        // claro/escuro deixaria texto preto sobre barra preta ate o proximo
-        // tick.
+        // The handler runs on every draw, not once: `NSColor.labelColor` is
+        // resolved against the menu bar's appearance at that moment. Without
+        // this, switching light/dark would leave black text on a black bar
+        // until the next tick.
         image.cacheMode = .never
         return image
     }
 
-    /// O mascote do Claude Code: corpo quase quadrado, dois tocos nas laterais,
-    /// olhos `>` `<` e as fendas das pernas na base. As proporcoes abaixo sao
-    /// fracoes do corpo, tiradas da arte original -- por isso os numeros
-    /// magicos vem sempre multiplicados por `bodyW`/`bodyH` em vez de soltos.
+    /// The Claude Code mascot: an almost square body, two stubs on the sides,
+    /// `>` `<` eyes and the leg slits at the base. The proportions below are
+    /// fractions of the body, taken from the original art -- which is why the
+    /// magic numbers always come multiplied by `bodyW`/`bodyH` instead of loose.
     ///
-    /// Olhos e fendas sao vazados (`.clear`), nao desenhados por cima. Em 18pt
-    /// um tracinho de meio ponto vira borrao; furo no solido continua legivel.
+    /// Eyes and slits are cut out (`.clear`), not drawn on top. At 18pt a
+    /// half-point stroke becomes a smudge; a hole in a solid stays readable.
     private static func drawRobot(state: SessionState, phase: Double) {
         let tint = state.barTint
         let bodyW: CGFloat = 10.6
         let bodyH: CGFloat = 11.2
-        let nub = bodyW * 0.126            // quanto cada toco lateral avanca
+        let nub = bodyW * 0.126            // how far each side stub sticks out
         let cx = robotWidth / 2
 
-        // Quatro poses em vez de uma senoide: a 2fps (ver Pulse) uma curva
-        // amostrada le como tremor. Ciclo de 2s -- desce, volta, sobe, volta.
+        // Four poses instead of a sine wave: at 2fps (see Pulse) a sampled
+        // curve reads as a tremor. A 2s cycle -- down, back, up, back.
         let frame = state == .working ? Int((phase * 2).rounded(.down)) % 4 : 0
         let bob: CGFloat = [0, -0.6, 0, 0.6][frame]
         let body = NSRect(x: cx - bodyW / 2, y: (height - bodyH) / 2 + bob,
@@ -2826,37 +2863,37 @@ enum MenuIcon {
                          xRadius: 0.4, yRadius: 0.4).fill()
         }
 
-        // Vazados. compositingOperation .clear so funciona porque o contexto do
-        // NSImage e bitmap com fundo transparente.
+        // Cutouts. compositingOperation .clear only works because the
+        // NSImage context is a bitmap with a transparent background.
         guard let ctx = NSGraphicsContext.current else { return }
         let previous = ctx.compositingOperation
         ctx.compositingOperation = .clear
         defer { ctx.compositingOperation = previous }
-        NSColor.black.setFill()   // cor irrelevante em .clear; so a forma conta
+        NSColor.black.setFill()   // color is irrelevant with .clear; only the shape counts
         NSColor.black.setStroke()
 
-        // Fendas das pernas: duas fundas nas pontas e um entalhe raso no meio.
+        // Leg slits: two deep ones at the ends and a shallow notch in the middle.
         for (fx, fw, fh) in [(0.090, 0.130, 0.280), (0.780, 0.130, 0.280),
                              (0.350, 0.300, 0.206)] {
             NSBezierPath(rect: NSRect(x: body.minX + bodyW * fx, y: body.minY,
                                       width: bodyW * fw, height: bodyH * fh)).fill()
         }
 
-        // Olhos. Em working a abertura do chevron abre e fecha -- o mascote
-        // apertando os olhos enquanto pensa. Em waiting eles fecham de vez a
-        // cada meio segundo: e o unico estado que quer a sua atencao, e um
-        // piscar le como aviso sem precisar de mais uma cor.
+        // Eyes. While working the chevron's opening opens and closes -- the
+        // mascot squinting while it thinks. While waiting they close fully
+        // every half second: it is the only state that wants your attention,
+        // and a blink reads as a warning without needing one more color.
         let blinking = state == .waiting
             && phase.truncatingRemainder(dividingBy: 1.0) >= 0.5
-        // Aperta e abre no mesmo ciclo de quatro poses do balanco.
+        // Squints and opens on the same four-pose cycle as the bob.
         let aperture: CGFloat = state == .working ? [1.0, 0.70, 0.42, 0.70][frame] : 1.0
 
         let eyeW = bodyW * 0.17
         let eyeH = bodyH * 0.21
         let eyeTop = body.maxY - bodyH * 0.21
         for side in [CGFloat(-1), 1] {
-            // side -1 e o olho esquerdo: as duas pontas ficam na borda de fora e
-            // o vertice aponta para dentro -- o ">" do mascote, nao um "<".
+            // side -1 is the left eye: both ends sit on the outer edge and the
+            // vertex points inward -- the mascot's ">", not a "<".
             let back = side < 0 ? body.minX + bodyW * 0.15 : body.maxX - bodyW * 0.15
             let path = NSBezierPath()
             path.lineWidth = 0.85
@@ -2877,17 +2914,17 @@ enum MenuIcon {
 
 // MARK: - UI
 
-// Mesmos componentes de hover do GeminiStatus, para os dois apps se comportarem
-// igual: qualquer elemento clicavel novo usa um destes.
+// The same hover components as the Gemini provider, so both behave the same:
+// any new clickable element uses one of these.
 
-/// Mãozinha para alvos com cara de link (linhas, links). Botao comum fica com a
-/// seta, como no resto do macOS.
+/// Pointing hand for link-like targets (rows, links). A regular button keeps
+/// the arrow, as in the rest of macOS.
 func setPointer(_ inside: Bool) {
     (inside ? NSCursor.pointingHand : NSCursor.arrow).set()
 }
 
-/// Fundo suave no hover, icone que sai do cinza para a cor principal, escurece
-/// ao pressionar; mãozinha e chevron opcionais.
+/// Soft background on hover, an icon that goes from gray to the primary color,
+/// darkens when pressed; optional pointing hand and chevron.
 struct HoverButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 5
     var dimsAtRest = true
@@ -2932,7 +2969,7 @@ struct HoverButtonStyle: ButtonStyle {
     }
 }
 
-/// Fundo de hover para controles que nao da para reestilizar (menus nativos).
+/// Hover background for controls that cannot be restyled (native menus).
 struct HoverHighlight: ViewModifier {
     var cornerRadius: CGFloat = 5
     @State private var hovering = false
@@ -2955,19 +2992,19 @@ extension View {
 }
 
 extension Usage {
-    /// Origem + idade do dado. Um numero congelado nunca deve se passar por vivo
-    /// -- e o que separa um painel confiavel de um que engana.
+    /// Origin + age of the data. A frozen number must never pass for live --
+    /// that is what separates a trustworthy panel from a misleading one.
     var sourceNote: String {
         guard let at = at else { return source.label }
         let secs = Int(Date().timeIntervalSince(at))
-        let age = secs < 60 ? "agora" : (secs < 3600 ? "há \(secs / 60)min" : "há \(secs / 3600)h")
+        let age = secs < 60 ? "now" : (secs < 3600 ? "\(secs / 60)m ago" : "\(secs / 3600)h ago")
         return "\(source.label) · \(age)"
     }
 }
 
-/// A letra da conta ("P", "E"). Vai num quadradinho com contorno, e nao como
-/// texto solto: na linha da sessao ela divide espaco com modelo e contexto, e
-/// sem moldura o "E" leria como mais um pedaco daquele texto.
+/// The account letter ("P", "E"). It goes in a small outlined box, not as
+/// loose text: in the session row it shares space with model and context, and
+/// without a frame the "E" would read as one more piece of that text.
 struct AccountBadge: View {
     let tag: String
 
@@ -2984,9 +3021,9 @@ struct AccountBadge: View {
     }
 }
 
-/// Limites de uso, no padrao do GeminiStatus: com uma conta no escopo, as barras
-/// dela com o nome no topo (lapis no hover, renomear inline); em "Todas", uma
-/// linha compacta por conta, que abre a conta ao clicar.
+/// Usage limits, following the Gemini provider's pattern: with one account in
+/// scope, its bars with the name on top (pencil on hover, inline rename); in
+/// "All", one compact row per account, which opens the account on click.
 struct QuotaCard: View {
     @ObservedObject var store: Store
     @ObservedObject private var settings = Settings.shared
@@ -3003,15 +3040,15 @@ struct QuotaCard: View {
     private func commitRename(_ account: Account) {
         settings.setName(nameDraft, for: account.id)
         renamingID = nil
-        // O nome entra na varredura de contas: reler ja, e nao no proximo tick.
+        // The name is part of the account scan: reread now, not on the next tick.
         store.reload()
     }
 
     var body: some View {
         Card {
             if store.visibleAccounts.isEmpty {
-                CardTitle(text: "Limites de uso")
-                Text("Nenhuma conta do Claude Code encontrada.")
+                CardTitle(text: "Usage limits")
+                Text("No Claude Code account found.")
                     .font(.caption2).foregroundStyle(.secondary)
             } else if let entry = store.selectedEntry {
                 single(entry)
@@ -3022,9 +3059,9 @@ struct QuotaCard: View {
             if store.hiddenAccountCount > 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "eye.slash")
-                    Text(store.hiddenAccountCount == 1 ? "1 conta oculta"
-                                                       : "\(store.hiddenAccountCount) contas ocultas")
-                    Button("Mostrar") { settings.hiddenAccounts = [] }
+                    Text(store.hiddenAccountCount == 1 ? "1 hidden account"
+                                                       : "\(store.hiddenAccountCount) hidden accounts")
+                    Button("Show") { settings.hiddenAccounts = [] }
                         .buttonStyle(.link)
                         .onHover { setPointer($0) }
                 }
@@ -3037,9 +3074,9 @@ struct QuotaCard: View {
     @ViewBuilder
     private func single(_ entry: AccountUsage) -> some View {
         let account = entry.account
-        // Uma linha de altura fixa: renomear troca o nome por um campo no mesmo
-        // lugar (Enter salva, Esc cancela), e a janela nunca muda de tamanho. O
-        // e-mail fica so no tooltip.
+        // A fixed-height row: renaming swaps the name for a field in the same
+        // place (Enter saves, Esc cancels), and the window never changes size.
+        // The e-mail only goes in the tooltip.
         HStack(spacing: 5) {
             if renamingID == account.id {
                 TextField(account.email, text: $nameDraft)
@@ -3065,14 +3102,14 @@ struct QuotaCard: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Salvar")
+                .help("Save")
                 Button { renamingID = nil } label: {
                     Image(systemName: "xmark")
                         .font(.caption2.weight(.bold))
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Cancelar")
+                .help("Cancel")
             } else {
                 if store.multiAccount { AccountBadge(tag: account.tag) }
                 Text(account.name)
@@ -3081,14 +3118,14 @@ struct QuotaCard: View {
                     .truncationMode(.middle)
                     .help(account.email)
                     .onTapGesture(count: 2) { startRename(account) }
-                // Sempre no layout (nada pula), visivel so no hover da linha.
+                // Always in the layout (nothing jumps), visible only when hovering the row.
                 Button { startRename(account) } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Renomear")
+                .help("Rename")
                 .opacity(headerHover ? 1 : 0)
                 .allowsHitTesting(headerHover)
                 Spacer(minLength: 4)
@@ -3099,24 +3136,24 @@ struct QuotaCard: View {
         .onHover { headerHover = $0 }
         .animation(.easeOut(duration: 0.12), value: headerHover)
 
-        LimitBar(title: "Sessão de 5h", limit: entry.usage.fiveHour,
+        LimitBar(title: "5-hour session", limit: entry.usage.fiveHour,
                  dimmed: entry.usage.isStale)
-        LimitBar(title: "Semana (7d)", limit: entry.usage.sevenDay,
+        LimitBar(title: "Weekly (7d)", limit: entry.usage.sevenDay,
                  dimmed: entry.usage.isStale)
         if let extra = entry.usage.extra { ExtraUsageRow(extra: extra) }
         if let note = store.statusNote(for: entry.id) {
             Text(note).font(.caption2).foregroundStyle(.secondary)
         }
         if entry.usage.source == .none {
-            Text("Sem dados de limite ainda — abra uma sessão do Claude Code.")
+            Text("No limit data yet — open a Claude Code session.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
 
-    /// "Todas": uma linha por conta visivel; clicar abre a conta.
+    /// "All": one row per visible account; clicking opens the account.
     private var allAccounts: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CardTitle(text: "Limites de uso", trailing: "\(store.visibleAccounts.count)")
+            CardTitle(text: "Usage limits", trailing: "\(store.visibleAccounts.count)")
             ForEach(store.visibleAccounts) { entry in
                 Button {
                     settings.selectedAccount = entry.id
@@ -3203,18 +3240,19 @@ struct LimitBar: View {
 
             if let l = limit {
                 if l.rolledOver {
-                    Text("janela reiniciada").font(.caption2).foregroundStyle(.secondary)
+                    Text("window reset").font(.caption2).foregroundStyle(.secondary)
                 } else if l.pct == 0, l.resetsAt == nil {
-                    // O terceiro estado, que antes nao tinha legenda nenhuma: a
-                    // janela nao comecou. Silencio aqui parecia dado faltando.
-                    Text("janela começa no próximo uso")
+                    // The third state, which used to have no caption at all:
+                    // the window has not started. Silence here looked like
+                    // missing data.
+                    Text("window starts on next use")
                         .font(.caption2).foregroundStyle(.secondary)
                 } else if let r = l.resetsAt {
-                    // O "~" nao e enfeite: a data deduzida erra minutos, e um
-                    // countdown ao segundo sem ele prometeria precisao que nao
-                    // existe.
-                    Text(l.resetsAtIsEstimate ? "reinicia ~\(r, style: .relative)"
-                                              : "reinicia \(r, style: .relative)")
+                    // The "~" is not decoration: the inferred date is off by
+                    // minutes, and a to-the-second countdown without it would
+                    // promise precision that does not exist.
+                    Text(l.resetsAtIsEstimate ? "resets ~\(r, style: .relative)"
+                                              : "resets \(r, style: .relative)")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -3234,7 +3272,7 @@ struct ExtraUsageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text("Créditos extra").font(.caption).foregroundStyle(.secondary)
+                Text("Extra credits").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text("\(Int(extra.pct.rounded()))%")
                     .font(.caption.monospacedDigit())
@@ -3249,8 +3287,8 @@ struct ExtraUsageRow: View {
             }
             .frame(height: 5)
             Text(extra.capReached
-                 ? "teto atingido — \(money(extra.limit))"
-                 : "\(money(extra.used)) de \(money(extra.limit))")
+                 ? "cap reached — \(money(extra.limit))"
+                 : "\(money(extra.used)) of \(money(extra.limit))")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -3263,9 +3301,9 @@ struct ExtraUsageRow: View {
     }
 }
 
-/// Superficie plana com borda de um ponto, nao sombra nem material. Num popover
-/// de 340pt, sombra empilhada em tres cartoes vira sujeira; a borda separa os
-/// blocos sem competir com o conteudo.
+/// A flat surface with a one-point border, no shadow or material. In a 340pt
+/// popover, shadows stacked on three cards become noise; the border separates
+/// the blocks without competing with the content.
 struct Card<Content: View>: View {
     private let content: Content
     init(@ViewBuilder content: () -> Content) { self.content = content() }
@@ -3300,9 +3338,9 @@ struct CardTitle: View {
     }
 }
 
-/// Custo por dia em barras, nao em linha. Com sete pontos uma linha sugere
-/// continuidade que o dado nao tem: cada dia e uma medida fechada, nao uma
-/// amostra de uma curva.
+/// Cost per day as bars, not a line. With seven points a line suggests a
+/// continuity the data does not have: each day is a closed measurement, not a
+/// sample of a curve.
 struct Sparkline: View {
     let values: [Double]
 
@@ -3316,8 +3354,8 @@ struct Sparkline: View {
                               ? Color.accentColor
                               : Color.secondary.opacity(0.4))
                         .frame(maxWidth: .infinity)
-                        // Piso de 1pt: um dia com custo zero ainda precisa
-                        // ocupar sua coluna, ou o eixo do tempo mente.
+                        // 1pt floor: a day with zero cost still has to
+                        // take its column, or the time axis lies.
                         .frame(height: max(geo.size.height * CGFloat(values[i] / peak), 1))
                 }
             }
@@ -3366,11 +3404,11 @@ struct CostCard: View {
 
         Card {
             HStack {
-                Text("Custo e tokens").font(.caption.weight(.semibold))
+                Text("Cost & tokens").font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Picker("", selection: $settings.costWindow) {
-                    Text("Hoje").tag(1)
+                    Text("Today").tag(1)
                     Text("7d").tag(7)
                     Text("30d").tag(30)
                 }
@@ -3390,31 +3428,31 @@ struct CostCard: View {
 
             if report.daily.count > 1 { Sparkline(values: report.daily) }
 
-            // Antes de projeto e modelo: com duas contas, "de quem foi este
-            // gasto" e a primeira pergunta, e o mesmo projeto pode aparecer nas
-            // duas.
+            // Before project and model: with two accounts, "whose spend was
+            // this" is the first question, and the same project can show up in
+            // both.
             if store.showsAllAccounts, report.byAccount.count > 1 {
-                breakdown("Por conta", report.byAccount.map { (name: $0.name, bucket: $0.bucket) },
+                breakdown("By account", report.byAccount.map { (name: $0.name, bucket: $0.bucket) },
                           total: report.total.cost)
             }
-            breakdown("Por projeto", report.byProject, total: report.total.cost)
-            breakdown("Por modelo", report.byModel, total: report.total.cost)
+            breakdown("By project", report.byProject, total: report.total.cost)
+            breakdown("By model", report.byModel, total: report.total.cost)
 
             if !store.cost.scanned {
-                Text("lendo os transcripts…").font(.caption2).foregroundStyle(.secondary)
+                Text("scanning transcripts…").font(.caption2).foregroundStyle(.secondary)
             } else if report.total.tokens == 0 {
-                Text("Nenhum uso registrado nesta janela.")
+                Text("No usage recorded in this window.")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             if report.partial {
-                Text("Modelo sem preço de tabela — custo abaixo do real.")
+                Text("Model without list price — cost is underestimated.")
                     .font(.caption2).foregroundStyle(.orange)
             }
         }
     }
 
-    /// Cinco linhas no maximo. Uma lista de vinte projetos num popover nao e
-    /// detalhamento, e um lugar onde voce nao acha nada.
+    /// Five rows at most. A list of twenty projects in a popover is not a
+    /// breakdown, it is a place where you find nothing.
     @ViewBuilder
     private func breakdown(_ title: String,
                            _ rows: [(name: String, bucket: Bucket)],
@@ -3427,7 +3465,7 @@ struct CostCard: View {
                                  share: total > 0 ? row.bucket.cost / total : 0)
                 }
                 if rows.count > 5 {
-                    Text("+ \(rows.count - 5) outros")
+                    Text("+ \(rows.count - 5) more")
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
             }
@@ -3437,7 +3475,7 @@ struct CostCard: View {
 
 struct SessionRow: View {
     let session: Session
-    /// Ligado so quando ha mais de uma conta -- ver Store.multiAccount.
+    /// On only when there is more than one account -- see Store.multiAccount.
     let showAccount: Bool
     @State private var hovering = false
 
@@ -3459,8 +3497,9 @@ struct SessionRow: View {
 
                     HStack(spacing: 6) {
                         if showAccount { AccountBadge(tag: session.accountTag) }
-                        // A pasta so aparece quando ha titulo: sem ele o titulo
-                        // ja e a pasta, e a linha se repetiria.
+                        // The folder only shows when there is a title: without
+                        // one the title already is the folder, and the row would
+                        // repeat itself.
                         if session.title != nil {
                             Text(session.project)
                         }
@@ -3482,7 +3521,7 @@ struct SessionRow: View {
             .padding(.vertical, 3)
             .padding(.horizontal, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Sem isto o clique so pega no texto, nao na linha inteira.
+            // Without this the click only lands on the text, not the whole row.
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 5)
@@ -3495,7 +3534,7 @@ struct SessionRow: View {
             hovering = inside
             if canOpen { setPointer(inside) }
         }
-        .help(canOpen ? "Ir para a sessão — \(session.cwd)" : "")
+        .help(canOpen ? "Reveal session — \(session.cwd)" : "")
     }
 }
 
@@ -3503,16 +3542,17 @@ struct SessionsCard: View {
     @ObservedObject var store: Store
     @ObservedObject private var settings = Settings.shared
 
-    /// Altura no inicio do arraste. Sem isso, cada quadro do gesto somaria a
-    /// translacao acumulada de novo e a lista dispararia para o teto.
+    /// Height at the start of the drag. Without it, each frame of the gesture
+    /// would add the accumulated translation again and the list would shoot to
+    /// the ceiling.
     @State private var dragOrigin: Double?
 
     var body: some View {
         Card {
-            CardTitle(text: "Sessões",
+            CardTitle(text: "Sessions",
                       trailing: store.panelSessions.isEmpty ? nil : "\(store.panelSessions.count)")
             if store.panelSessions.isEmpty {
-                Text("Nenhuma sessão ativa").font(.caption).foregroundStyle(.secondary)
+                Text("No active sessions").font(.caption).foregroundStyle(.secondary)
             } else {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -3535,8 +3575,8 @@ struct SessionsCard: View {
                 .frame(width: 30, height: 4)
         }
         .frame(height: 13)
-        // A alca visivel tem 4pt de altura; a area de arraste tem 13. Um alvo
-        // de 4pt e caca ao pixel.
+        // The visible handle is 4pt tall; the drag area is 13. A 4pt target is
+        // pixel hunting.
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 1)
@@ -3555,9 +3595,10 @@ struct SessionsCard: View {
     }
 }
 
-/// Seletor de conta, primeiro item do rodape (padrao do GeminiStatus): "Todas"
-/// primeiro, depois as contas visiveis, e "Gerenciar contas" no fim (renomear,
-/// ocultar, mostrar). A pilula mostra so o escopo escolhido e o ponto dele.
+/// Account selector, first item of the footer (the Gemini provider's
+/// pattern): "All" first, then the visible accounts, and "Manage accounts" at
+/// the end (rename, hide, show). The pill shows only the chosen scope and its
+/// dot.
 struct AccountSelectorBar: View {
     @ObservedObject var store: Store
     @ObservedObject private var settings = Settings.shared
@@ -3565,9 +3606,9 @@ struct AccountSelectorBar: View {
     @Binding var nameDraft: String
     @State private var pillHover = false
 
-    /// Cortado para um apelido ou e-mail longo nunca jogar o rodape em duas linhas.
+    /// Truncated so a long nickname or e-mail never pushes the footer onto two lines.
     private var selectedTitle: String {
-        guard let entry = store.selectedEntry else { return "Todas" }
+        guard let entry = store.selectedEntry else { return "All" }
         let name = entry.account.name
         return name.count > 13 ? String(name.prefix(12)) + "…" : name
     }
@@ -3582,9 +3623,9 @@ struct AccountSelectorBar: View {
                 Menu {
                     Button { settings.selectedAccount = nil } label: {
                         if settings.selectedAccount == nil {
-                            Label("Todas", systemImage: "checkmark")
+                            Label("All", systemImage: "checkmark")
                         } else {
-                            Text("Todas")
+                            Text("All")
                         }
                     }
                     if !store.visibleAccounts.isEmpty { Divider() }
@@ -3598,20 +3639,20 @@ struct AccountSelectorBar: View {
                         }
                     }
                     Divider()
-                    Menu("Gerenciar contas") {
+                    Menu("Manage accounts") {
                         ForEach(store.accounts) { entry in
                             let hidden = settings.isHidden(entry.id)
-                            Menu(hidden ? "\(entry.account.name) (oculta)" : entry.account.name) {
+                            Menu(hidden ? "\(entry.account.name) (hidden)" : entry.account.name) {
                                 Text(entry.account.email)
                                 Divider()
-                                Button("Renomear") {
-                                    // Renomear acontece inline, no cartao da conta.
+                                Button("Rename") {
+                                    // Renaming happens inline, on the account card.
                                     settings.selectedAccount = entry.id
                                     nameDraft = settings.accountNames[entry.id] ?? ""
                                     renamingID = entry.id
                                 }
                                 .disabled(hidden)
-                                Button(hidden ? "Mostrar" : "Ocultar") {
+                                Button(hidden ? "Show" : "Hide") {
                                     settings.setHidden(!hidden, for: entry.id)
                                 }
                             }
@@ -3630,7 +3671,7 @@ struct AccountSelectorBar: View {
             .overlay(Capsule().strokeBorder(Color.primary.opacity(pillHover ? 0.22 : 0.12)))
             .onHover { pillHover = $0 }
             .animation(.easeOut(duration: 0.12), value: pillHover)
-            .help(store.selectedEntry?.account.email ?? "Todas as contas")
+            .help(store.selectedEntry?.account.email ?? "All accounts")
         }
     }
 }
@@ -3653,7 +3694,7 @@ public struct PanelView: View {
                     .renderingMode(.original)
                 Text("Claude Code").font(.headline)
                 Spacer()
-                // Atualizar fica colado na idade do dado que ele atualiza.
+                // Refresh sits right next to the age of the data it refreshes.
                 Button {
                     withAnimation(.easeInOut(duration: 0.6)) { refreshSpin += 360 }
                     store.refreshNow()
@@ -3664,8 +3705,8 @@ public struct PanelView: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Atualizar")
-                // Em "Todas" cada linha carrega a propria origem e idade.
+                .help("Refresh")
+                // In "All" each row carries its own origin and age.
                 if let entry = store.selectedEntry {
                     Text(entry.usage.sourceNote).font(.caption2).foregroundStyle(.secondary)
                 }
@@ -3679,13 +3720,13 @@ public struct PanelView: View {
         }
         .padding(12)
         .frame(width: 306)
-        // Com .menuBarExtraStyle(.window) o conteudo so existe enquanto o painel
-        // esta aberto, entao onAppear e literalmente "o usuario abriu".
+        // With .menuBarExtraStyle(.window) the content only exists while the
+        // panel is open, so onAppear literally means "the user opened it".
         .onAppear { store.panelDidOpen() }
     }
 
-    /// Rodape, da esquerda para a direita: escopo de conta │ Menu bar … ⏻.
-    /// Atualizar fica no topo, ao lado da idade do dado.
+    /// Footer, left to right: account scope │ Menu bar … ⏻.
+    /// Refresh sits at the top, next to the data's age.
     private var footer: some View {
         VStack(spacing: 6) {
             Divider()
@@ -3696,14 +3737,14 @@ public struct PanelView: View {
                 }
                 menuBarModeMenu
                 Spacer(minLength: 6)
-                // So o icone (tooltip "Sair"): com texto, ao lado de um nome de
-                // conta, o rotulo virava "…".
+                // Icon only (tooltip "Quit AIStatus"): with text, next to an
+                // account name, the label turned into "…".
                 Button { NSApplication.shared.terminate(nil) } label: {
                     Image(systemName: "power")
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(HoverButtonStyle())
-                .help("Sair")
+                .help("Quit AIStatus")
                 .fixedSize()
             }
             .buttonStyle(.borderless)
@@ -3715,11 +3756,12 @@ public struct PanelView: View {
 
     private var menuBarModeMenu: some View {
         Menu {
-            Section("Exibição") {
+            Section("Display") {
                 ForEach(BarMode.allCases) { mode in
                     Button { settings.barMode = mode } label: {
-                        // O check no proprio item: um Picker dentro de Menu vira
-                        // submenu e esconde o modo atual atras de mais um clique.
+                        // The check on the item itself: a Picker inside a Menu
+                        // becomes a submenu and hides the current mode behind one
+                        // more click.
                         if mode == settings.barMode {
                             Label(mode.label, systemImage: "checkmark")
                         } else {
@@ -3729,7 +3771,7 @@ public struct PanelView: View {
                 }
             }
             Divider()
-            Section("Destaque de limite alto") {
+            Section("High limit highlight") {
                 ForEach(BarEmphasis.allCases) { option in
                     Button { settings.barEmphasis = option } label: {
                         if option == settings.barEmphasis {
@@ -3740,13 +3782,13 @@ public struct PanelView: View {
                     }
                 }
             }
-            // So aparece havendo o que escolher: com uma conta, um submenu de
-            // "qual conta" seria uma pergunta sem alternativa.
+            // Only shows when there is something to choose: with one account,
+            // a "which account" submenu would be a question with no alternative.
             if store.multiAccount {
                 Divider()
-                Section("Conta na barra") {
-                    accountChoice(Settings.barAccountActive, "Sessão ativa")
-                    accountChoice(Settings.barAccountBoth, "Todas (uma linha cada)")
+                Section("Bar account") {
+                    accountChoice(Settings.barAccountActive, "Active session")
+                    accountChoice(Settings.barAccountBoth, "All (one line each)")
                     ForEach(store.visibleAccounts) { entry in
                         accountChoice(entry.id, "\(entry.account.tag) — \(entry.account.name)")
                     }
@@ -3755,13 +3797,13 @@ public struct PanelView: View {
             Divider()
             Button {
                 settings.animateIcon.toggle()
-                // Aplica na hora em vez de esperar o proximo tick de 5s.
+                // Applies right away instead of waiting for the next 5s tick.
                 store.pulse.sync(with: store.headline)
             } label: {
                 if settings.animateIcon {
-                    Label("Animar o robô", systemImage: "checkmark")
+                    Label("Animate the robot", systemImage: "checkmark")
                 } else {
-                    Text("Animar o robô")
+                    Text("Animate the robot")
                 }
             }
         } label: {
@@ -3788,17 +3830,17 @@ public struct PanelView: View {
 
 #if !EMBEDDED
 @main
-struct ClaudeBarLocalApp: App {
+struct ClaudeStandaloneApp: App {
     @StateObject private var store = Store()
 
     var body: some Scene {
         MenuBarExtra {
             PanelView(store: store)
         } label: {
-            // O timer sobe no init() do Store, nao aqui: com
-            // .menuBarExtraStyle(.window) o conteudo do MenuBarExtra so e
-            // instanciado quando o painel abre pela primeira vez, e o app
-            // ficaria congelado no estado do launch.
+            // The timer starts in Store's init(), not here: with
+            // .menuBarExtraStyle(.window) the MenuBarExtra content is only
+            // instantiated when the panel first opens, and the app would stay
+            // frozen in its launch state.
             MenuBarLabel(store: store, pulse: store.pulse)
         }
         .menuBarExtraStyle(.window)
@@ -3809,13 +3851,13 @@ struct ClaudeBarLocalApp: App {
 struct MenuBarLabel: View {
     @ObservedObject var store: Store
     @ObservedObject var pulse: Pulse
-    /// Observado aqui tambem: trocar o modo no painel tem que redesenhar a
-    /// barra na hora, nao no proximo tick de 5s.
+    /// Observed here too: changing the mode in the panel must redraw the bar
+    /// right away, not on the next 5s tick.
     @ObservedObject private var settings = Settings.shared
 
     var body: some View {
-        // .original: sem isso o SwiftUI trata a imagem como template e joga
-        // fora as cores de estado.
+        // .original: without it SwiftUI treats the image as a template and
+        // throws away the state colors.
         Image(nsImage: MenuIcon.image(state: store.headline,
                                       lines: store.menuLines,
                                       phase: pulse.phase))
