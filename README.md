@@ -45,7 +45,8 @@ With the Grok Build terminal CLI installed and signed in, AIStatus polls
 `grok usage --json` to show the account’s quota period, percentage used, and
 reset date for the plan allowance.
 The CLI handles sign-in. Select **Grok Build plan quota** in the
-**Menu bar** menu to show the percentage in the menu bar.
+**Menu bar** menu to show the percentage in the menu bar, **Time until reset**
+for the countdown (for example `3d4h`), or **Quota + reset timer** for both.
 
 Token usage is read automatically from Cursor’s local SQLite state
 (`state.vscdb` and `ai-code-tracking.db`, opened read-only). By default the

@@ -385,8 +385,23 @@ private func testGrokQuota() {
     check(UsageBarMode.quota.text(for: 0, quota: quota) == quota?.formattedPercent,
           "quota is visible without token usage")
     check(UsageBarMode.quota.text(for: 0).isEmpty, "no reading produces no percent badge")
-    check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 100) == .systemRed,
-          "critical quota is red")
+    check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 100) == .barCritical,
+          "critical quota uses the shared bar red")
+    let resetQuota = GrokQuota(period: "weekly", usedPercent: 100,
+                               resetsAt: now.addingTimeInterval(3 * 86400 + 4 * 3600 + 120))
+    check(UsageBarMode.reset.text(for: 0, quota: resetQuota, now: now) == "3d4h",
+          "reset mode shows days and hours")
+    check(UsageBarMode.quotaAndReset.text(for: 0, quota: resetQuota, now: now)
+          == "\(resetQuota.formattedPercent) | 3d4h", "quota + reset joins both halves")
+    let noReset = GrokQuota(period: "weekly", usedPercent: 40, resetsAt: nil)
+    check(UsageBarMode.quotaAndReset.text(for: 0, quota: noReset) == noReset.formattedPercent,
+          "no reset date leaves no dangling separator")
+    check(UsageBarMode.reset.text(for: 0, quota: noReset).isEmpty, "no reset date, no timer")
+    check(UsageBarMode.compactCountdown(seconds: 4 * 3600 + 53 * 60) == "4h53", "hours and minutes")
+    check(UsageBarMode.compactCountdown(seconds: 12 * 60) == "12m", "minutes")
+    check(UsageBarMode.compactCountdown(seconds: 30) == "<1m", "under a minute")
+    check(UsageBarMode.reset.showsQuota && !UsageBarMode.tokens.showsQuota,
+          "quota severity colors only the quota modes")
     check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 60) == .systemOrange,
           "warning quota is orange")
     check(GrokQuota.parse(json(response), now: .distantFuture) == nil,
