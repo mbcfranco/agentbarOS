@@ -855,8 +855,12 @@ struct SessionsCard: View {
 
 public struct PanelView: View {
     @ObservedObject var store: Store
+    private let width: CGFloat
 
-    public init(store: Store) { self.store = store }
+    public init(store: Store, width: CGFloat = 306) {
+        self.store = store
+        self.width = width
+    }
     @ObservedObject private var settings = Settings.shared
 
     @State private var renamingEmail: String?
@@ -904,7 +908,7 @@ public struct PanelView: View {
             footer
         }
         .padding(12)
-        .frame(width: 306) // 15% narrower than the original 360pt
+        .frame(width: width)
         .onAppear { store.panelDidOpen() }
         .onDisappear { store.panelDidClose() }
         .background(PanelWindowObserver(

@@ -3678,8 +3678,12 @@ struct AccountSelectorBar: View {
 
 public struct PanelView: View {
     @ObservedObject var store: Store
+    private let width: CGFloat
 
-    public init(store: Store) { self.store = store }
+    public init(store: Store, width: CGFloat = 306) {
+        self.store = store
+        self.width = width
+    }
     @ObservedObject private var settings = Settings.shared
 
     @State private var renamingID: String?
@@ -3719,7 +3723,7 @@ public struct PanelView: View {
             footer
         }
         .padding(12)
-        .frame(width: 306)
+        .frame(width: width)
         // With .menuBarExtraStyle(.window) the content only exists while the
         // panel is open, so onAppear literally means "the user opened it".
         .onAppear { store.panelDidOpen() }
