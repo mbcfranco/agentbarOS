@@ -1,70 +1,122 @@
 // AIStatusApp.swift
 //
-// One menu bar item for Claude Code, Gemini (Antigravity) and Codex.
+// One menu bar item for the AI coding tools you use: Claude Code, Gemini
+// (Antigravity), Codex and Cursor, in any combination, including just one.
 //
-// Each provider is its own project (claude-status, gemini-status, codex-status)
-// compiled here as a module: its Store keeps doing everything it does in the
-// standalone app (reading disk, asking its CLI for usage, scanning transcripts),
-// and its PanelView is shown as-is inside a tab. This file only decides WHICH
-// providers the single menu bar item shows (the pinned ones), and hosts the tabs.
+// Each provider is compiled here as a module (ClaudeCore, GeminiCore, ...):
+// its Store keeps doing everything it does in the standalone app, and its
+// PanelView is shown as-is. This file decides WHICH enabled providers the
+// menu bar item shows (the pinned ones) and hosts the panel. A provider that
+// is not enabled has no Store at all (see ProviderFactory).
 
 import AppKit
-import ClaudeCore
-import CodexCore
 import Combine
-import GeminiCore
 import SwiftUI
 
 // MARK: - Hub
 
 final class Hub: ObservableObject {
-    let claude = ClaudeCore.Store()
-    let gemini = GeminiCore.Store()
-    let codex = CodexCore.Store()
+    static let shared = Hub()
 
-    /// The providers pinned to the menu bar (up to three), oldest choice first.
-    @Published private(set) var slots: [Provider] {
-        didSet { UserDefaults.standard.set(slots.map(\.rawValue), forKey: "barSlots") }
-    }
+    static let onboardingDoneKey = "onboardingDone"
 
-    private var bag = Set<AnyCancellable>()
+    private let defaults = UserDefaults.standard
 
-    init() {
-        slots = BarSlots.load(UserDefaults.standard.stringArray(forKey: "barSlots"))
-        // Every provider change (data, settings, icon animation frame) redraws
-        // the item. objectWillChange is the contract SwiftUI already expects.
-        Publishers.MergeMany(claude.hubChanges, gemini.hubChanges, codex.hubChanges)
-            .sink { [weak self] in self?.objectWillChange.send() }
-            .store(in: &bag)
-    }
+    /// Enabled providers, in bar order. Only these have a runtime.
+    @Published private(set) var enabled: [ProviderID]
 
-    var snapshots: [Provider: Snapshot] {
-        let c = claude.hubSnapshot, g = gemini.hubSnapshot, x = codex.hubSnapshot
-        return [
-            .claude: Snapshot(waiting: c.waiting, working: c.working, lastActivity: c.lastActivity,
-                              fiveHourPct: c.fiveHourPct, stale: c.stale),
-            .gemini: Snapshot(waiting: g.waiting, working: g.working, lastActivity: g.lastActivity,
-                              fiveHourPct: g.fiveHourPct, stale: g.stale),
-            .codex: Snapshot(waiting: x.waiting, working: x.working, lastActivity: x.lastActivity,
-                             fiveHourPct: x.fiveHourPct, stale: x.stale),
-        ]
-    }
-
-    func isOnBar(_ p: Provider) -> Bool { slots.contains(p) }
-    func toggleOnBar(_ p: Provider) { slots = BarSlots.toggle(p, in: slots) }
-
-    func image(for provider: Provider) -> NSImage {
-        switch provider {
-        case .claude: return claude.hubBarImage()
-        case .gemini: return gemini.hubBarImage()
-        case .codex:  return codex.hubBarImage()
+    /// The enabled providers pinned to the menu bar, oldest choice first.
+    @Published private(set) var slots: [ProviderID] {
+        didSet {
+            // An empty bar (nothing enabled) keeps the last real choice saved,
+            // so enabling tools again restores it.
+            if !slots.isEmpty { defaults.set(slots.map(\.rawValue), forKey: BarSlots.defaultsKey) }
         }
     }
 
+    /// Live providers. Created when enabled, released when disabled.
+    private(set) var runtimes: [ProviderID: ProviderRuntime] = [:]
+    private var changes: AnyCancellable?
+
+    var onboardingDone: Bool {
+        get { defaults.bool(forKey: Self.onboardingDoneKey) }
+        set { defaults.set(newValue, forKey: Self.onboardingDoneKey); objectWillChange.send() }
+    }
+
+    init() {
+        // Before any Store exists: a Store may write to its suite, which would
+        // make the migration think the user already has AIStatus settings.
+        PrefsMigration.run(SystemPrefsDomains())
+        let en = EnabledProviders.load(defaults.stringArray(forKey: EnabledProviders.defaultsKey))
+            .filter(ProviderFactory.isLinked)
+        enabled = en
+        slots = BarSlots.load(defaults.stringArray(forKey: BarSlots.defaultsKey), enabled: en)
+        syncRuntimes()
+    }
+
+    // MARK: Enabled set
+
+    func isEnabled(_ p: ProviderID) -> Bool { enabled.contains(p) }
+
+    func setEnabled(_ p: ProviderID, _ on: Bool) {
+        setEnabled(EnabledProviders.set(p, enabled: on, in: enabled))
+    }
+
+    func setEnabled(_ ids: [ProviderID]) {
+        let new = ProviderID.ordered(ids).filter(ProviderFactory.isLinked)
+        guard new != enabled else { return }
+        let old = enabled
+        // From nothing enabled: restore the saved pins (or pin everything);
+        // otherwise newly enabled providers are pinned, disabled ones leave.
+        let newSlots = old.isEmpty
+            ? BarSlots.load(defaults.stringArray(forKey: BarSlots.defaultsKey), enabled: new)
+            : BarSlots.reconcile(slots, from: old, to: new)
+        enabled = new
+        defaults.set(EnabledProviders.encode(new), forKey: EnabledProviders.defaultsKey)
+        slots = newSlots
+        syncRuntimes()
+    }
+
+    /// Onboarding's last step: tools and pins chosen together.
+    func finishOnboarding(enabled ids: [ProviderID], pins: [ProviderID]) {
+        setEnabled(ids)
+        let p = pins.filter(enabled.contains)
+        if !p.isEmpty { slots = p }
+        onboardingDone = true
+    }
+
+    /// Creates runtimes for enabled providers and drops the others, then
+    /// listens to the live ones only.
+    private func syncRuntimes() {
+        for id in Array(runtimes.keys) where !enabled.contains(id) {
+            runtimes[id] = nil
+        }
+        for id in enabled where runtimes[id] == nil {
+            runtimes[id] = ProviderFactory.make(id)
+        }
+        // Every provider change (data, settings, icon animation frame) redraws
+        // the item. objectWillChange is the contract SwiftUI already expects.
+        changes = Publishers.MergeMany(runtimes.values.map(\.changes))
+            .sink { [weak self] in self?.objectWillChange.send() }
+        objectWillChange.send()
+    }
+
+    // MARK: Bar
+
+    var snapshots: [ProviderID: Snapshot] { runtimes.mapValues(\.snapshot) }
+
+    func isOnBar(_ p: ProviderID) -> Bool { slots.contains(p) }
+    func toggleOnBar(_ p: ProviderID) {
+        guard enabled.contains(p) else { return }
+        slots = BarSlots.toggle(p, in: slots)
+    }
+
     /// The bar providers' own images side by side, plus a small orange dot
-    /// when the provider off the bar has a session waiting for you.
-    func barImage() -> NSImage {
-        let images = BarSlots.display(slots).map(image(for:))
+    /// when an enabled provider off the bar has a session waiting for you.
+    /// nil when nothing is enabled (the label then shows a neutral glyph).
+    func barImage() -> NSImage? {
+        let images = BarSlots.display(slots).compactMap { runtimes[$0]?.barImage() }
+        guard !images.isEmpty else { return nil }
         let dot = BarSlots.hiddenWaiting(snapshots, slots: slots)
         let gap: CGFloat = 8, dotSize: CGFloat = 5
         let height = images.map(\.size.height).max() ?? 18
@@ -87,6 +139,18 @@ final class Hub: ObservableObject {
         out.isTemplate = false
         return out
     }
+
+    /// Neutral glyph for the bar when no provider is enabled.
+    static let emptyGlyph: NSImage = {
+        let names = ["gauge.with.dots.needle.33percent", "gauge", "circle.dashed"]
+        for n in names {
+            if let img = NSImage(systemSymbolName: n, accessibilityDescription: "AIStatus") {
+                img.isTemplate = true
+                return img
+            }
+        }
+        return NSImage(size: NSSize(width: 16, height: 16))
+    }()
 }
 
 // MARK: - Menu bar item
@@ -97,8 +161,11 @@ struct HubLabel: View {
     var body: some View {
         // One composed image: a MenuBarExtra label renders a single image
         // reliably. .original keeps each provider's own colours.
-        Image(nsImage: hub.barImage())
-            .renderingMode(.original)
+        if let img = hub.barImage() {
+            Image(nsImage: img).renderingMode(.original)
+        } else {
+            Image(nsImage: Hub.emptyGlyph)
+        }
     }
 }
 
@@ -107,46 +174,115 @@ struct HubLabel: View {
 struct HubPanel: View {
     @ObservedObject var hub: Hub
     /// Tab shown; set when the panel opens, then by clicking a tab.
-    @State private var current: Provider = .claude
+    @State private var current: ProviderID = .claude
 
     var body: some View {
-        VStack(spacing: 0) {
-            tabs
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-            switch current {
-            case .claude: ClaudeCore.PanelView(store: hub.claude)
-            case .gemini: GeminiCore.PanelView(store: hub.gemini)
-            case .codex:  CodexCore.PanelView(store: hub.codex)
+        Group {
+            switch PanelMode.decide(enabled: hub.enabled) {
+            case .empty:
+                EmptyPanel()
+            case .single(let p):
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        SettingsButton()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
+                    hub.runtimes[p]?.panel()
+                }
+            case .tabs(let ids):
+                let shown = ids.contains(current) ? current : ids[0]
+                VStack(spacing: 0) {
+                    tabs(ids, shown: shown)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                    hub.runtimes[shown]?.panel()
+                }
             }
         }
         .frame(width: 306)
         .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 
-    private var tabs: some View {
+    private func tabs(_ ids: [ProviderID], shown: ProviderID) -> some View {
         let snaps = hub.snapshots
         return HStack(spacing: 4) {
-            ForEach(Provider.allCases) { p in
+            ForEach(ids) { p in
                 TabButton(provider: p, snapshot: snaps[p] ?? Snapshot(),
-                          selected: p == current, onBar: hub.isOnBar(p)) {
+                          selected: p == shown, onBar: hub.isOnBar(p)) {
                     current = p
                 }
             }
             Spacer(minLength: 4)
-            BarToggle(onBar: hub.isOnBar(current), title: current.title,
-                      replaces: hub.isOnBar(current) ? nil
-                          : (hub.slots.count >= BarSlots.capacity ? hub.slots.first?.title : nil),
-                      isLast: hub.isOnBar(current) && hub.slots.count == 1) {
-                hub.toggleOnBar(current)
+            BarToggle(onBar: hub.isOnBar(shown), title: shown.displayName,
+                      replaces: hub.isOnBar(shown) ? nil
+                          : (hub.slots.count >= BarSlots.capacity ? hub.slots.first?.displayName : nil),
+                      isLast: hub.isOnBar(shown) && hub.slots.count == 1) {
+                hub.toggleOnBar(shown)
             }
+            SettingsButton()
         }
+    }
+}
+
+/// Nothing enabled yet: one way forward.
+struct EmptyPanel: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: Hub.emptyGlyph)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 24, height: 24)
+                .foregroundStyle(.secondary)
+            Text("No tools enabled")
+                .font(.headline)
+            Text("Choose the AI coding tools AIStatus shows in the menu bar.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Set up AIStatus…") { AppWindows.shared.showOnboarding() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+            HStack {
+                Button("Settings…") { AppWindows.shared.showSettings() }
+                Spacer()
+                Button("Quit AIStatus") { NSApplication.shared.terminate(nil) }
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .padding(.top, 4)
+        }
+        .padding(16)
+    }
+}
+
+/// Small gear that opens AIStatus Settings.
+struct SettingsButton: View {
+    @State private var hovering = false
+
+    var body: some View {
+        Button { AppWindows.shared.showSettings() } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovering ? Color.primary : Color.secondary)
+                .frame(width: 20, height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(hovering ? 0.09 : 0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("AIStatus Settings")
     }
 }
 
 /// One tab: name + 5h %, an orange dot when a session waits for you.
 struct TabButton: View {
-    let provider: Provider
+    let provider: ProviderID
     let snapshot: Snapshot
     let selected: Bool
     let onBar: Bool
@@ -171,7 +307,7 @@ struct TabButton: View {
                 if snapshot.waiting {
                     Circle().fill(Color.orange).frame(width: 6, height: 6)
                 }
-                Text(provider.title)
+                Text(provider.displayName)
                     .font(.caption.weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                 Text(pctText)
@@ -193,7 +329,7 @@ struct TabButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help(onBar ? "\(provider.title) — na barra" : "\(provider.title) — fora da barra")
+        .help(onBar ? "\(provider.displayName): on the menu bar" : "\(provider.displayName): not on the menu bar")
     }
 }
 
@@ -209,10 +345,10 @@ struct BarToggle: View {
     @State private var hovering = false
 
     private var help: String {
-        if isLast { return "\(title) está na barra (precisa ficar pelo menos um)" }
-        if onBar { return "Tirar \(title) da barra" }
-        if let r = replaces { return "Fixar \(title) na barra no lugar de \(r)" }
-        return "Fixar \(title) na barra"
+        if isLast { return "\(title) is on the menu bar (at least one must stay)" }
+        if onBar { return "Remove \(title) from the menu bar" }
+        if let r = replaces { return "Pin \(title) to the menu bar in place of \(r)" }
+        return "Pin \(title) to the menu bar"
     }
 
     var body: some View {
@@ -236,9 +372,18 @@ struct BarToggle: View {
 
 // MARK: - App
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !Hub.shared.onboardingDone {
+            AppWindows.shared.showOnboarding()
+        }
+    }
+}
+
 @main
 struct AIStatusApp: App {
-    @StateObject private var hub = Hub()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var hub = Hub.shared
 
     var body: some Scene {
         MenuBarExtra {

@@ -79,10 +79,34 @@ struct Tests {
                             pinned: nil, now: now) == .claude,
               "no data: Claude")
 
-        // Bar slots: the pinned providers, up to all three.
-        check(BarSlots.load(nil) == [.claude, .gemini, .codex], "slots: default all three")
-        check(BarSlots.load(["codex", "bogus", "codex", "claude"]) == [.codex, .claude],
+        // No data, Claude not enabled: the first provider given, never a disabled one.
+        check(Priority.pick([.codex: snap(), .cursor: snap()], pinned: nil, now: now) == .codex,
+              "no data, Claude disabled: first enabled provider in bar order")
+
+        // Bar slots: the pinned providers, only among the enabled ones.
+        let all4: [ProviderID] = [.claude, .gemini, .codex, .cursor]
+        check(BarSlots.load(nil, enabled: all4) == all4, "slots: default pins every enabled provider")
+        check(BarSlots.load(nil, enabled: [.codex, .claude]) == [.claude, .codex],
+              "slots: default pins in bar order")
+        check(BarSlots.load(nil, enabled: []) == [], "slots: nothing enabled, nothing pinned")
+        check(BarSlots.load(["codex", "bogus", "codex", "claude"], enabled: all4) == [.codex, .claude],
               "slots: saved order kept, junk and duplicates dropped")
+        check(BarSlots.load(["codex", "gemini"], enabled: [.claude, .gemini]) == [.gemini],
+              "slots: a disabled provider is never pinned")
+        check(BarSlots.load(["codex"], enabled: [.claude, .gemini]) == [.claude, .gemini],
+              "slots: only disabled pins saved -> every enabled provider")
+        check(BarSlots.reconcile([.claude], from: [.claude, .gemini], to: [.claude, .gemini, .codex])
+                == [.claude, .codex],
+              "slots: newly enabled provider is pinned, an unpinned one stays unpinned")
+        check(BarSlots.reconcile([.claude, .gemini], from: [.claude, .gemini], to: [.gemini])
+                == [.gemini],
+              "slots: disabling drops the pin")
+        check(BarSlots.reconcile([.claude], from: [.claude, .gemini], to: [.gemini]) == [.gemini],
+              "slots: last pin disabled -> remaining enabled provider pinned")
+        check(BarSlots.reconcile([.claude], from: [.claude], to: []) == [],
+              "slots: nothing enabled -> empty bar")
+        check(BarSlots.reconcile([], from: [], to: [.cursor, .claude]) == [.claude, .cursor],
+              "slots: first enable pins everything, in bar order")
         check(BarSlots.toggle(.gemini, in: [.claude, .gemini, .codex]) == [.claude, .codex],
               "slots: unpin one of three")
         check(BarSlots.toggle(.gemini, in: [.claude, .codex]) == [.claude, .codex, .gemini],
@@ -91,8 +115,10 @@ struct Tests {
               "slots: the last one can't be removed")
         check(BarSlots.toggle(.claude, in: [.codex]) == [.codex, .claude],
               "slots: any combination the user wants")
-        check(BarSlots.display([.codex, .claude]) == [.claude, .codex],
-              "slots: bar order is always Claude, Gemini, Codex")
+        check(BarSlots.display([.cursor, .codex, .claude]) == [.claude, .codex, .cursor],
+              "slots: bar order is always Claude, Gemini, Codex, Cursor")
+        check(BarSlots.toggle(.cursor, in: [.claude, .gemini, .codex]) == all4,
+              "slots: all four can be pinned")
         check(BarSlots.hiddenWaiting([.codex: snap(waiting: true)], slots: [.claude, .gemini]),
               "slots: provider off the bar waiting -> dot")
         check(!BarSlots.hiddenWaiting([.claude: snap(waiting: true)], slots: [.claude, .gemini]),
