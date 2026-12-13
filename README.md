@@ -198,7 +198,6 @@ This repository is published publicly so recruiters, peers, and macOS users can 
 
 ## Credits & License
 
-- The Claude Code provider (`Providers/Claude`) derives from [ClaudeStatus](https://github.com/rafahsilvestre/ClaudeStatus) by [Rafael Silvestre](https://github.com/rafahsilvestre), released under the MIT License. His original copyright and permission notice are preserved in [Providers/Claude/LICENSE](Providers/Claude/LICENSE) and [NOTICE](NOTICE).
 - Released under the [MIT License](LICENSE), Copyright (c) 2026 Marcelo Franco.
 
 ## Trademarks
