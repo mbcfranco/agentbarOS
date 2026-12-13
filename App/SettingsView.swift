@@ -250,7 +250,7 @@ struct AboutTab: View {
                 .frame(width: 72, height: 72)
             Text("AIStatus").font(.title2.weight(.semibold))
             Text("Version \(AppInfo.version)").font(.callout).foregroundStyle(.secondary)
-            Text("The status of your AI coding tools (Claude Code, Gemini, Codex and Cursor) in one menu bar item.")
+            Text("The status of your AI coding tools in one menu bar item.")
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
