@@ -89,7 +89,8 @@ State dirs (unchanged from the standalone apps, so existing data keeps working):
 
 - No network access, no tokens, no Keychain, no reading of auth files.
   Usage comes from each tool's own local CLI or files.
-- Cursor reads live sessions from its hooks and accepts a Usage CSV selected by
-  the user. It saves only daily per-model totals and import metadata in
-  `~/.cursor/cursor-bar/usage/report.json`. Plan limits stay in the Cursor
-  dashboard. The report never participates in the five-hour quota ranking.
+- Cursor reads live sessions from its hooks and asks the signed-in Grok Build
+  terminal CLI for plan quota via `grok usage --json`. Its plan quota uses the
+  period the CLI reports and stays outside the hub’s five-hour ranking.
+- For Cursor history, AIStatus saves only daily per-model totals and import
+  metadata from user-selected Usage CSVs in `~/.cursor/cursor-bar/usage/report.json`.

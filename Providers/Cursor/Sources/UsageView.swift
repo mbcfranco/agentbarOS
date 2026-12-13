@@ -2,6 +2,56 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct GrokQuotaCard: View {
+    let state: GrokQuotaState
+
+    var body: some View {
+        Card {
+            HStack {
+                Text(state.reading?.title ?? "Plan quota").font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Link("Grok Build", destination: K.grokUsageDashboard)
+                    .font(.caption2)
+                    .help("Open the Grok usage dashboard")
+            }
+            switch state {
+            case .available(let quota):
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(quota.formattedPercent)
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                    Text("used").font(.caption2).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let reset = quota.resetsAt {
+                        Text("Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ProgressView(value: min(quota.usedPercent, 100), total: 100)
+                    .progressViewStyle(.linear)
+                    .tint(quota.usedPercent >= 85 ? .red : quota.usedPercent >= 60 ? .orange : .accentColor)
+                    .accessibilityLabel("Grok Build plan quota")
+            case .loading:
+                status("Checking plan quota…")
+            case .cliMissing:
+                status("Install the Grok Build CLI to show your plan quota.")
+            case .signInRequired:
+                status("Run grok login in Terminal, then refresh.")
+            case .unavailable:
+                status("The Grok Build CLI could not read your plan quota.")
+            }
+        }
+    }
+
+    private func status(_ message: String) -> some View {
+        Text(message)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct UsageCard: View {
     @ObservedObject var store: Store
     @ObservedObject private var settings = Settings.shared
@@ -9,7 +59,7 @@ struct UsageCard: View {
     var body: some View {
         Card {
             HStack {
-                Text("Usage").font(.caption.weight(.semibold))
+                Text("Usage history").font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if store.usage != nil {

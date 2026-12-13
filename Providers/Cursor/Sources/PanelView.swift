@@ -226,6 +226,7 @@ public struct PanelView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            GrokQuotaCard(state: store.grokQuota)
             UsageCard(store: store)
             SessionsCard(store: store)
             footer

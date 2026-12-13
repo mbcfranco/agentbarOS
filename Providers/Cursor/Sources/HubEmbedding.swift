@@ -16,9 +16,9 @@ public struct HubSnapshot {
     public let working: Bool
     /// Newest update among the sessions shown.
     public let lastActivity: Date?
-    /// The imported activity report has no five-hour quota.
+    /// Grok Build plan quota is independent of the hub's five-hour ranking.
     public let fiveHourPct: Double?
-    /// No quota reading is available.
+    /// No five-hour quota reading is available.
     public let stale: Bool
 }
 

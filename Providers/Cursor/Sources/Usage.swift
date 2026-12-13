@@ -17,19 +17,21 @@ enum UsagePeriod: Int, CaseIterable, Identifiable {
 }
 
 enum UsageBarMode: String, CaseIterable, Identifiable {
-    case icon, tokens, cost
+    case quota, icon, tokens, cost
 
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .quota: return "Grok Build plan quota"
         case .icon: return "Icon only"
         case .tokens: return "Today's imported tokens"
         case .cost: return "Today's reported cost"
         }
     }
 
-    func text(for total: UsageTotal) -> String {
+    func text(for total: UsageTotal, quota: GrokQuota? = nil) -> String {
+        if self == .quota { return quota?.formattedPercent ?? "" }
         guard self != .icon, total.events > 0 else { return "" }
         if self == .cost, total.costEntries == total.events, let cost = total.reportedCost {
             return UsageFormat.dollars(cost)
