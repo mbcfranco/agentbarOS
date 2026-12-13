@@ -86,12 +86,12 @@ enum Priority {
 
 // MARK: - Bar slots
 
-/// The menu bar always shows TWO providers side by side, chosen by the user
-/// (default Claude + Gemini). They never switch on their own; the third one is
-/// a click away in the panel.
+/// The menu bar shows the providers the user pinned, side by side: up to all
+/// three (the default). They never switch on their own; an unpinned one is a
+/// click away in the panel.
 enum BarSlots {
-    static let capacity = 2
-    static let defaults: [Provider] = [.claude, .gemini]
+    static let capacity = 3
+    static let defaults: [Provider] = [.claude, .gemini, .codex]
 
     /// Saved choice -> slots, oldest choice first. Bad or empty -> defaults.
     static func load(_ raw: [String]?) -> [Provider] {
@@ -103,8 +103,8 @@ enum BarSlots {
         return Array(out.suffix(capacity))
     }
 
-    /// Show / hide a provider on the bar. Adding a third replaces the oldest
-    /// choice; the last one can't be removed (the item would vanish).
+    /// Pin / unpin a provider on the bar. Past the capacity the oldest choice
+    /// leaves; the last one can't be removed (the item would vanish).
     static func toggle(_ p: Provider, in slots: [Provider]) -> [Provider] {
         if slots.contains(p) {
             return slots.count > 1 ? slots.filter { $0 != p } : slots

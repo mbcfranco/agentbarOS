@@ -18,16 +18,16 @@ own data. AIStatus only decides which provider owns the menu bar item.
 
 ## What the bar shows
 
-The single item always shows **two providers side by side** (default Claude +
-Gemini), in the fixed order Claude, Gemini, Codex. They never switch on their
-own. In the panel, the pin next to the tabs shows or hides the selected
-provider on the bar: adding a third replaces the oldest choice.
+The single item shows the providers you **pinned**, side by side (default: all
+three), in the fixed order Claude, Gemini, Codex. They never switch on their
+own. In the panel, the pin next to the tabs pins or unpins the selected
+provider; any combination works, but at least one stays.
 
-If the provider off the bar has a session waiting for you, a small orange dot
-appears after the two icons.
+If an unpinned provider has a session waiting for you, a small orange dot
+appears after the icons.
 
-The panel opens on a waiting provider (even one off the bar), otherwise on the
-bar provider with the least limit left (highest 5h %).
+The panel opens on a waiting provider (even an unpinned one), otherwise on the
+pinned provider with the least limit left (highest 5h %).
 
 ## Build and install
 
