@@ -696,10 +696,6 @@ struct CostCard: View {
             } else if report.total.tokens == 0 {
                 Text(L10n.noUsageInWindow).font(.caption2).foregroundStyle(.secondary)
             }
-            if report.partial && !report.unpricedOnly {
-                Text(L10n.partialPricingWarning).font(.caption2).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .onChange(of: settings.costWindow) { _ in hoveredBar = nil }
     }

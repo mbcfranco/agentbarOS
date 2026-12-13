@@ -90,9 +90,6 @@ enum L10n {
         f.dateFormat = "MMM d"
         return f.string(from: date)
     }
-    static var partialPricingWarning: String {
-        "Model without list price — cost is underestimated (override via pricing.json)."
-    }
     static func moreCount(_ n: Int) -> String { "+ \(n) more" }
 
     // Sessions
