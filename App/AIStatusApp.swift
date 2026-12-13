@@ -173,6 +173,7 @@ struct HubLabel: View {
 
 struct HubPanel: View {
     static let width: CGFloat = 306 * 1.10
+    static let height: CGFloat = 620
 
     @ObservedObject var hub: Hub
     /// Tab shown; set when the panel opens, then by clicking a tab.
@@ -183,6 +184,7 @@ struct HubPanel: View {
             switch PanelMode.decide(enabled: hub.enabled) {
             case .empty:
                 EmptyPanel()
+                    .frame(width: Self.width)
             case .single(let p):
                 VStack(spacing: 0) {
                     HStack(spacing: 4) {
@@ -192,7 +194,9 @@ struct HubPanel: View {
                     .padding(.horizontal, 10)
                     .padding(.top, 6)
                     hub.runtimes[p]?.panel()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+                .frame(width: Self.width, height: Self.height, alignment: .top)
             case .tabs(let ids):
                 let shown = ids.contains(current) ? current : ids[0]
                 VStack(spacing: 0) {
@@ -200,10 +204,11 @@ struct HubPanel: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
                     hub.runtimes[shown]?.panel()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+                .frame(width: Self.width, height: Self.height, alignment: .top)
             }
         }
-        .frame(width: Self.width)
         .onAppear { current = BarSlots.initialTab(hub.snapshots, slots: hub.slots) }
     }
 

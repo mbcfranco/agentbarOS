@@ -3540,6 +3540,7 @@ struct SessionRow: View {
 
 struct SessionsCard: View {
     @ObservedObject var store: Store
+    var compact: Bool = false
     @ObservedObject private var settings = Settings.shared
 
     /// Height at the start of the drag. Without it, each frame of the gesture
@@ -3553,6 +3554,13 @@ struct SessionsCard: View {
                       trailing: store.panelSessions.isEmpty ? nil : "\(store.panelSessions.count)")
             if store.panelSessions.isEmpty {
                 Text("No active sessions").font(.caption).foregroundStyle(.secondary)
+            } else if compact {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(store.panelSessions) {
+                        SessionRow(session: $0, showAccount: store.showsAllAccounts)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -3679,10 +3687,12 @@ struct AccountSelectorBar: View {
 public struct PanelView: View {
     @ObservedObject var store: Store
     private let width: CGFloat
+    private let fillHeight: Bool
 
-    public init(store: Store, width: CGFloat = 306) {
+    public init(store: Store, width: CGFloat = 306, fillHeight: Bool = false) {
         self.store = store
         self.width = width
+        self.fillHeight = fillHeight
     }
     @ObservedObject private var settings = Settings.shared
 
@@ -3715,18 +3725,34 @@ public struct PanelView: View {
                     Text(entry.usage.sourceNote).font(.caption2).foregroundStyle(.secondary)
                 }
             }
+            .frame(height: 20)
 
-            QuotaCard(store: store, renamingID: $renamingID, nameDraft: $nameDraft)
-            CostCard(store: store)
-            SessionsCard(store: store)
+            if fillHeight {
+                ScrollView(.vertical) {
+                    cards
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                cards
+            }
 
             footer
         }
         .padding(12)
         .frame(width: width)
+        .frame(maxHeight: fillHeight ? .infinity : nil, alignment: .top)
         // With .menuBarExtraStyle(.window) the content only exists while the
         // panel is open, so onAppear literally means "the user opened it".
         .onAppear { store.panelDidOpen() }
+    }
+
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            QuotaCard(store: store, renamingID: $renamingID, nameDraft: $nameDraft)
+            CostCard(store: store)
+            SessionsCard(store: store, compact: fillHeight)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Footer, left to right: account scope │ Menu bar … ⏻.

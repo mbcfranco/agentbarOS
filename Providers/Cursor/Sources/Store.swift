@@ -1,6 +1,7 @@
 // Store.swift
 //
-// Preferences, the 2fps icon pulse, and the store for local sessions and usage imports.
+// Preferences, the 2fps icon pulse, and the store for local sessions, Grok Build
+// quota, and automatic local Cursor token usage.
 
 import AppKit
 import Combine
@@ -74,21 +75,22 @@ final class Pulse: ObservableObject {
 public final class Store: ObservableObject {
     /// Published only when something changed, so an idle Cursor costs no redraws.
     @Published private(set) var sessions: [Session] = []
-    @Published private(set) var usage: UsageImport?
-    @Published private(set) var isImportingUsage = false
-    @Published private(set) var usageError: String?
+    @Published private(set) var usageTick = 0
     @Published private(set) var grokQuota = GrokQuotaState.loading
-    @Published private var todayUsage = UsageTotal()
+    @Published private var todayTokens: Int64 = 0
 
     let pulse = Pulse()
+    let usageStore: UsageStore
 
     private let ioQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.io", qos: .utility)
-    private let sessionsDir: URL
-    private let usageFile: URL
+    private let usageQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.usage", qos: .utility)
     private let quotaQueue = DispatchQueue(label: "io.github.mbcfranco.aistatus.cursor.quota", qos: .utility)
+    private let sessionsDir: URL
     private var tickTimer: Timer?
     private var lastPrune: Date = .distantPast
+    private var lastUsageScan: Date = .distantPast
     private var lastQuotaAttempt: Date = .distantPast
+    private var usageScanInFlight = false
     private var quotaRequestInFlight = false
     private var settingsCancellable: AnyCancellable?
 
@@ -96,29 +98,24 @@ public final class Store: ObservableObject {
         self.init(sessionsDir: K.sessionsDir, startTimer: true)
     }
 
-    init(sessionsDir: URL, startTimer: Bool, usageFile: URL = K.usageFile) {
+    init(sessionsDir: URL, startTimer: Bool, usageStore: UsageStore = UsageStore()) {
         self.sessionsDir = sessionsDir
-        self.usageFile = usageFile
+        self.usageStore = usageStore
         settingsCancellable = Settings.shared.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.pulse.sync(with: self.headline)
-                self.updateTodayUsage()
+                self.updateTodayTokens()
                 self.objectWillChange.send()
-            }
-        }
-        ioQueue.async { [weak self] in
-            let imported = UsageFile.read(from: usageFile)
-            DispatchQueue.main.async {
-                self?.usage = imported
-                self?.updateTodayUsage()
             }
         }
         refresh()
         if startTimer {
+            refreshUsage(force: true)
             refreshQuota()
             let t = Timer(timeInterval: K.fileInterval, repeats: true) { [weak self] _ in
                 self?.refresh()
+                self?.refreshUsage()
                 self?.refreshQuota()
             }
             // .common keeps updates flowing while the panel is open.
@@ -160,8 +157,9 @@ public final class Store: ObservableObject {
         let quota = Settings.shared.usageBarMode == .quota ? grokQuota.reading : nil
         return Self.resolveBarTint(sessionState: headline, quotaPercent: quota?.usedPercent)
     }
+
     var menuBarText: String {
-        Settings.shared.usageBarMode.text(for: todayUsage, quota: grokQuota.reading)
+        Settings.shared.usageBarMode.text(for: todayTokens, quota: grokQuota.reading)
     }
 
     // MARK: Actions
@@ -170,7 +168,28 @@ public final class Store: ObservableObject {
 
     func refreshNow() {
         refresh()
+        refreshUsage(force: true)
         refreshQuota(early: true)
+    }
+
+    private func refreshUsage(force: Bool = false) {
+        let now = Date()
+        let interval: TimeInterval = force ? 5 : K.usageInterval
+        guard !usageScanInFlight, now.timeIntervalSince(lastUsageScan) >= interval else { return }
+        usageScanInFlight = true
+        lastUsageScan = now
+
+        let scanner = usageStore
+        usageQueue.async { [weak self] in
+            scanner.scan()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.usageScanInFlight = false
+                self.usageTick &+= 1
+                self.updateTodayTokens()
+                self.enrichLoadedSessions()
+            }
+        }
     }
 
     private func refreshQuota(early: Bool = false) {
@@ -193,47 +212,46 @@ public final class Store: ObservableObject {
         }
     }
 
-    func importUsage(from csv: URL) {
-        guard !isImportingUsage else { return }
-        isImportingUsage = true
-        usageError = nil
-        let destination = usageFile
-        ioQueue.async { [weak self] in
-            let result = Result { try UsageFile.replace(with: csv, at: destination) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                switch result {
-                case .success(let imported):
-                    self.usage = imported
-                    self.updateTodayUsage()
-                case .failure(let error):
-                    self.usageError = error.localizedDescription
-                }
-                self.isImportingUsage = false
-            }
-        }
-    }
-
     // MARK: Disk
 
     private func refresh() {
         let dir = sessionsDir
         let shouldPrune = Date().timeIntervalSince(lastPrune) > K.pruneInterval
         if shouldPrune { lastPrune = Date() }
+        let scanner = usageStore
         ioQueue.async { [weak self] in
             if shouldPrune { SessionReader.prune(dir: dir) }
-            let read = SessionReader.read(from: dir)
+            let read = SessionReader.read(from: dir).map { Self.enrich($0, with: scanner.sessionMeta(for: $0.id)) }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if read != self.sessions { self.sessions = read }
-                self.updateTodayUsage()
+                self.updateTodayTokens()
                 self.pulse.sync(with: self.headline)
             }
         }
     }
 
-    private func updateTodayUsage() {
-        let total = usage?.today(scope: Settings.shared.usageModelScope) ?? UsageTotal()
-        if todayUsage != total { todayUsage = total }
+    private func enrichLoadedSessions() {
+        let updated = sessions.map { Self.enrich($0, with: usageStore.sessionMeta(for: $0.id)) }
+        if updated != sessions { sessions = updated }
+    }
+
+    static func enrich(_ session: Session, with meta: SessionMetadata?) -> Session {
+        var s = session
+        if CursorModel.isPlaceholder(s.model) {
+            s.model = meta?.model ?? ""
+        }
+        if (s.title ?? "").isEmpty, let title = meta?.title, !title.isEmpty {
+            s.title = title
+        }
+        if s.contextPct == nil, let pct = meta?.contextPct {
+            s.contextPct = pct
+        }
+        return s
+    }
+
+    private func updateTodayTokens() {
+        let total = usageStore.todayTokens(scope: Settings.shared.usageModelScope)
+        if todayTokens != total { todayTokens = total }
     }
 }

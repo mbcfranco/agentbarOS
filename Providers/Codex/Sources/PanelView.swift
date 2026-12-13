@@ -800,6 +800,7 @@ struct SessionRow: View {
 
 struct SessionsCard: View {
     @ObservedObject var store: Store
+    var compact: Bool = false
     @ObservedObject private var settings = Settings.shared
     @State private var dragOrigin: Double?
 
@@ -809,6 +810,16 @@ struct SessionsCard: View {
             CardTitle(text: L10n.sessionsTitle, trailing: list.isEmpty ? nil : "\(list.count)")
             if list.isEmpty {
                 Text(L10n.noActiveSessions).font(.caption).foregroundStyle(.secondary)
+            } else if compact {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(list) { s in
+                        SessionRow(
+                            session: s,
+                            showAccountBadge: settings.selectedAccountEmail == nil && store.visibleAccounts.count > 1
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -858,10 +869,12 @@ struct SessionsCard: View {
 public struct PanelView: View {
     @ObservedObject var store: Store
     private let width: CGFloat
+    private let fillHeight: Bool
 
-    public init(store: Store, width: CGFloat = 306) {
+    public init(store: Store, width: CGFloat = 306, fillHeight: Bool = false) {
         self.store = store
         self.width = width
+        self.fillHeight = fillHeight
     }
     @ObservedObject private var settings = Settings.shared
 
@@ -896,25 +909,41 @@ public struct PanelView: View {
                 .help(L10n.refresh)
                 Text(sourceLabel).font(.caption2).foregroundStyle(.secondary)
             }
+            .frame(height: 20)
 
-            QuotaCard(
-                store: store,
-                renamingEmail: $renamingEmail,
-                aliasDraft: $aliasDraft
-            )
-            CostCard(store: store)
-            SessionsCard(store: store)
+            if fillHeight {
+                ScrollView(.vertical) {
+                    cards
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                cards
+            }
 
             footer
         }
         .padding(12)
         .frame(width: width)
+        .frame(maxHeight: fillHeight ? .infinity : nil, alignment: .top)
         .onAppear { store.panelDidOpen() }
         .onDisappear { store.panelDidClose() }
         .background(PanelWindowObserver(
             onOpen: { store.panelBecameVisible() },
             onClose: { store.panelDidClose() }
         ))
+    }
+
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            QuotaCard(
+                store: store,
+                renamingEmail: $renamingEmail,
+                aliasDraft: $aliasDraft
+            )
+            CostCard(store: store)
+            SessionsCard(store: store, compact: fillHeight)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var footer: some View {

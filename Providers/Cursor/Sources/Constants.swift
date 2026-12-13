@@ -1,6 +1,6 @@
 // Constants.swift
 //
-// Paths and cadence for Cursor session tracking and imported usage.
+// Paths and cadence for Cursor session tracking and local usage scanning.
 
 import Foundation
 
@@ -10,7 +10,9 @@ enum K {
 
     // Cadence
     static let fileInterval: TimeInterval = 5
+    static let usageInterval: TimeInterval = 30
     static let pruneInterval: TimeInterval = 60 * 10
+    static let usageCutoffDays: Double = 35
 
     // Session lifetimes, measured from the session's last update.
     /// A finished turn stays green this long, then reads as idle.
@@ -28,11 +30,27 @@ enum K {
     static let cursorDir = home.appendingPathComponent(".cursor")
     static let stateDir = cursorDir.appendingPathComponent("cursor-bar")
     static let sessionsDir = stateDir.appendingPathComponent("sessions")
-    static let usageFile = stateDir.appendingPathComponent("usage", isDirectory: true)
-        .appendingPathComponent("report.json")
 
-    static let usageDashboard = URL(string: "https://cursor.com/dashboard/usage")!
-    static let grokUsageDashboard = URL(string: "https://grok.com/dashboard/usage")!
+    // Read-only local Cursor databases (opened with mode=ro&immutable=1;
+    // only non-secret composer metadata and token breakdowns are read).
+    static let cursorUserDir = home
+        .appendingPathComponent("Library/Application Support/Cursor/User", isDirectory: true)
+    static let cursorStateDB = cursorUserDir
+        .appendingPathComponent("globalStorage/state.vscdb")
+    static let cursorWorkspaceStorageDir = cursorUserDir
+        .appendingPathComponent("workspaceStorage", isDirectory: true)
+    static let aiTrackingDB = cursorDir
+        .appendingPathComponent("ai-tracking/ai-code-tracking.db")
+
+    /// Builds a safe SQLite immutable read-only file URI, percent-encoding `%`, `?`, and `#`
+    /// per SQLite URI filename rules so unusual home directory paths never misparse query params.
+    static func sqliteReadOnlyURI(for url: URL) -> String {
+        let encoded = url.path
+            .replacingOccurrences(of: "%", with: "%25")
+            .replacingOccurrences(of: "?", with: "%3F")
+            .replacingOccurrences(of: "#", with: "%23")
+        return "file:\(encoded)?mode=ro&immutable=1"
+    }
 
     /// Where Cursor.app usually lives; used only to open a session's folder in it.
     static let appCandidates: [URL] = [

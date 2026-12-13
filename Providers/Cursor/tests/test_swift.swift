@@ -6,6 +6,7 @@
 
 import AppKit
 import Foundation
+import SQLite3
 
 private var failures: [String] = []
 private var passedCount = 0
@@ -225,118 +226,146 @@ private func verifyContract(sessionsDir: String) {
     check(list.first?.id == "contract-error", "contract: waiting sorts first")
 }
 
-private func testUsageReport() throws {
-    let csv = [
-        "Date,User,Cloud Agent ID,Kind,Model,Total Tokens,Cost",
-        #"2026-03-16T22:59:59.000Z,"User, One",agent-123,Included,composer-2,"1,250",Included"#,
-        #"2026-03-16T23:01:00Z,"User ""Two""",agent-456,On-Demand,composer-2,250,$0.0035"#,
-        #"2026-03-17T00:31:00Z,"User"# + "\n" + #"Name",agent-789,Included,example-model,120,-"#,
-        "2026-03-16T22:25:00Z,,agent-zero,On-Demand,example-model,50,$0.00",
-        "2026-03-05T08:25:00Z,,agent-older,On-Demand,old-model,400,$1.00",
-        "2026-03-17T12:00:00Z,,agent-invalid,Included,composer-2,\"1,2\",-",
-    ].joined(separator: "\r\n")
-    let timeZone = TimeZone(identifier: "Europe/Paris")!
-    let now = Parse.date("2026-03-17T14:00:00Z")!
-    let imported = try UsageFile.parse(Data(("\u{feff}" + csv).utf8), now: now, timeZone: timeZone)
-    let today = imported.report(for: .today, now: now)
-    let week = imported.report(for: .week, now: now)
-    let month = imported.report(for: .month, now: now)
-
-    check(imported.skippedRows == 1, "invalid row is counted and skipped")
-    check(imported.today(now: now) == today.total, "menu bar and report agree")
-    check(today.total.tokens == 370, "today follows the local date boundary")
-    check(today.total.events == 2, "multiline quoted field parses as one row")
-    check(today.total.reportedCost == Decimal(string: "0.0035"), "reported sub-cent charge is preserved")
-    check(today.total.costEntries == 1, "missing prices stay missing")
-    check(week.total.tokens == 1670 && month.total.tokens == 2070, "relative periods include the right days")
-    check(week.daily.count == 7 && week.daily[0].total.tokens == 0, "chart fills days without entries")
-    check(week.models.map(\.name) == ["composer-2", "example-model"], "model breakdown is ranked by tokens")
-    check(week.models.last?.total.reportedCost == 0, "numeric zero remains a reported price")
-    check(UsageBarMode.icon.text(for: today.total).isEmpty, "icon-only mode suppresses totals")
-    check(UsageBarMode.cost.text(for: today.total).hasSuffix(" tok"), "partial cost falls back to tokens in the bar")
-    check(UsageBarMode.cost.text(for: UsageTotal()).isEmpty, "no current rows means no numeric badge")
-
-    let noCosts = "Total Tokens,Date,Model\n42,2026-03-17T08:25:00Z,example-model"
-    let unpriced = try UsageFile.parse(Data(noCosts.utf8), now: now, timeZone: timeZone)
-    check(unpriced.today(now: now).tokens == 42, "supports reordered columns without cost")
-    check(unpriced.today(now: now).reportedCost == nil, "missing cost column stays unpriced")
+private func testCursorModelFormatting() {
+    check(CursorModel.featuredName(for: "grok-4.7") == "Grok 4.7", "grok-4.7 normalized")
+    check(CursorModel.featuredName(for: "grok-4.7-high") == "Grok 4.7", "grok-4.7-high normalized")
+    check(CursorModel.featuredName(for: "xai/grok-4-7-fast") == "Grok 4.7", "xai/grok-4-7-fast normalized")
+    check(CursorModel.featuredName(for: "composer-2.5") == "Composer 2.5", "composer-2.5 normalized")
+    check(CursorModel.featuredName(for: "cursor-composer-2-5") == "Composer 2.5", "cursor-composer-2-5 normalized")
+    check(CursorModel.featuredName(for: "composer-2") == "Composer 2", "composer-2 normalized")
+    check(CursorModel.featuredName(for: "composer") == "Composer", "composer normalized")
+    check(CursorModel.featuredName(for: "grok-4.6") == nil, "older grok excluded from featured")
+    check(CursorModel.featuredName(for: "claude-sonnet") == nil, "third-party excluded from featured")
+    check(CursorModel.sessionDisplayName(for: "default") == nil, "default placeholder hidden on session row")
+    check(CursorModel.sessionDisplayName(for: "  ") == nil, "blank placeholder hidden on session row")
+    check(CursorModel.sessionDisplayName(for: "grok-4.7") == "Grok 4.7", "real model formatted on session row")
+    check(CursorModel.reportDisplayName(for: "default") == "Auto", "unresolved default labeled Auto in report")
 }
 
-private func testUsageReplacement() throws {
+private func execSQL(_ db: OpaquePointer, _ sql: String) throws {
+    var err: UnsafeMutablePointer<CChar>?
+    let rc = sqlite3_exec(db, sql, nil, nil, &err)
+    if rc != SQLITE_OK {
+        let msg = err.map { String(cString: $0) } ?? "sqlite error \(rc)"
+        sqlite3_free(err)
+        throw NSError(domain: "sqlite", code: Int(rc), userInfo: [NSLocalizedDescriptionKey: msg])
+    }
+}
+
+private func testLocalSQLiteUsageAndEnrichment() throws {
     let root = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: root) }
-    let source = root.appendingPathComponent("export.csv")
-    let destination = root.appendingPathComponent("usage/report.json")
-    let header = "Date,User,Model,Total Tokens,Cost\n"
-    let isoDate = "2026-03-17T12:00:00Z"
-    let date = Parse.date(isoDate)!
-    func write(_ csv: String) throws { try Data(csv.utf8).write(to: source) }
 
-    try write(header + "\(isoDate),user@example.com,example-model,100,$0.25")
-    let initial = try UsageFile.replace(with: source, at: destination)
-    let saved = try String(contentsOf: destination, encoding: .utf8)
-    check(!saved.contains("user@example.com"), "report cache discards user identifiers")
-    check(initial.today(now: date).tokens == 100, "initial export imports")
+    let stateDB = root.appendingPathComponent("state.vscdb")
+    let trackingDB = root.appendingPathComponent("ai-code-tracking.db")
+    let wsDir = root.appendingPathComponent("workspaceStorage", isDirectory: true)
+    let wsA = wsDir.appendingPathComponent("ws-alpha", isDirectory: true)
+    try FileManager.default.createDirectory(at: wsA, withIntermediateDirectories: true)
+    try Data(#"{"folder":"file:///tmp/workspace-alpha"}"#.utf8)
+        .write(to: wsA.appendingPathComponent("workspace.json"))
 
-    for badCSV in ["Other,Columns\n1,2", header + "\"unclosed", header + "bad date,,example-model,10,-"] {
-        try write(badCSV)
-        do {
-            _ = try UsageFile.replace(with: source, at: destination)
-            check(false, "invalid replacement is rejected")
-        } catch is UsageImportError {
-            check(UsageFile.read(from: destination)?.today(now: date).tokens == 100,
-                  "invalid replacement keeps the last good report")
-        }
+    let timeZone = TimeZone(secondsFromGMT: 0)!
+    let refNow = Parse.date("2026-03-17T18:00:00Z")!
+    let todayMs = Int64(Parse.date("2026-03-17T12:00:00Z")!.timeIntervalSince1970 * 1000)
+    let yesterdayMs = Int64(Parse.date("2026-03-16T12:00:00Z")!.timeIntervalSince1970 * 1000)
+    let twoWeeksAgoMs = Int64(Parse.date("2026-03-03T12:00:00Z")!.timeIntervalSince1970 * 1000)
+
+    // Create temporary state.vscdb
+    var sdb: OpaquePointer?
+    check(sqlite3_open(stateDB.path, &sdb) == SQLITE_OK, "open temp state.vscdb")
+    defer { if let sdb { sqlite3_close(sdb) } }
+    try execSQL(sdb!, """
+        CREATE TABLE composerHeaders (
+            composerId TEXT PRIMARY KEY,
+            workspaceId TEXT,
+            createdAt INTEGER,
+            lastUpdatedAt INTEGER,
+            recency INTEGER
+        );
+        CREATE TABLE cursorDiskKV (key TEXT UNIQUE, value BLOB);
+    """)
+
+    func insertComposer(id: String, wsId: String, ts: Int64, payload: [String: Any]) throws {
+        let blob = String(data: json(payload), encoding: .utf8)!
+            .replacingOccurrences(of: "'", with: "''")
+        try execSQL(sdb!, "INSERT INTO composerHeaders VALUES ('\(id)', '\(wsId)', \(ts), \(ts), \(ts));")
+        try execSQL(sdb!, "INSERT INTO cursorDiskKV VALUES ('composerData:\(id)', '\(blob)');")
     }
 
-    try write(header + "\(isoDate),,example-model,250,$0.75")
-    _ = try UsageFile.replace(with: source, at: destination)
-    let restored = UsageFile.read(from: destination)
-    check(restored?.today(now: date).tokens == 250, "reload reads only the new report")
-    check(restored?.today(now: date).reportedCost == Decimal(string: "0.75"), "reported costs survive a reload")
-}
+    try insertComposer(id: "c-grok", wsId: "ws-direct", ts: todayMs, payload: [
+        "name": "Refactor parser",
+        "modelConfig": ["modelName": "grok-4.7"],
+        "promptTokenBreakdown": ["totalUsedTokens": 120_000],
+        "contextUsagePercent": 46.8,
+        "workspaceIdentifier": ["uri": ["fsPath": "/tmp/project-one"]],
+    ])
+    try insertComposer(id: "c-composer", wsId: "ws-alpha", ts: todayMs, payload: [
+        "name": "Build sidebar",
+        "modelConfig": ["modelName": "composer-2.5"],
+        "contextTokensUsed": 80_000,
+    ])
+    try insertComposer(id: "c-default-resolved", wsId: "ws-alpha", ts: yesterdayMs, payload: [
+        "name": "Fix bug",
+        "modelConfig": ["modelName": "default"],
+        "promptTokenBreakdown": ["totalUsedTokens": 50_000],
+    ])
+    try insertComposer(id: "c-other", wsId: "ws-alpha", ts: twoWeeksAgoMs, payload: [
+        "name": "Audit",
+        "modelConfig": ["modelName": "third-party-model"],
+        "promptTokenBreakdown": ["totalUsedTokens": 40_000],
+    ])
 
-private func testGrokBuildModelScope() throws {
-    let csv = """
-    Date,Model,Total Tokens,Cost
-    2026-03-17T10:00:00Z,grok-4.7,100,$0.02
-    2026-03-17T11:00:00Z,xai/grok-4-7-fast,200,$0.04
-    2026-03-17T12:00:00Z,Composer 2.5 (Fast),400,$0.08
-    2026-03-17T13:00:00Z,cursor-composer-2-5,800,$0.16
-    2026-03-17T14:00:00Z,grok-4.6,1600,$0.32
-    2026-03-17T15:00:00Z,grok-4.70,3200,$0.64
-    2026-03-17T16:00:00Z,claude-sonnet,6400,$1.28
-    2026-03-16T16:00:00Z,grok-4.7,50,$0.01
-    """
-    let now = Parse.date("2026-03-17T18:00:00Z")!
-    let imported = try UsageFile.parse(Data(csv.utf8), now: now, timeZone: TimeZone(secondsFromGMT: 0)!)
-    let focused = imported.report(for: .week, scope: .featured, now: now)
-    let all = imported.report(for: .week, scope: .all, now: now)
+    // Create temporary ai-code-tracking.db resolving c-default-resolved -> grok-4.7
+    var tdb: OpaquePointer?
+    check(sqlite3_open(trackingDB.path, &tdb) == SQLITE_OK, "open temp tracking db")
+    defer { if let tdb { sqlite3_close(tdb) } }
+    try execSQL(tdb!, """
+        CREATE TABLE ai_code_hashes (
+            hash TEXT PRIMARY KEY,
+            conversationId TEXT,
+            model TEXT,
+            createdAt INTEGER NOT NULL
+        );
+        INSERT INTO ai_code_hashes VALUES ('h1', 'c-default-resolved', 'grok-4.7', \(yesterdayMs));
+        INSERT INTO ai_code_hashes VALUES ('h2', 'c-default-resolved', 'grok-4.7', \(yesterdayMs));
+    """)
 
-    check(focused.models.map(\.name) == ["Composer 2.5", "Grok 4.7"], "focused scope groups model variants")
-    check(focused.total.tokens == 1550, "focused total excludes older Grok and third-party models")
-    check(focused.total.reportedCost == Decimal(string: "0.31"), "reported cost respects the scope")
-    check(focused.daily.last?.total.tokens == 1500, "daily chart respects the scope")
-    check(all.models.count == 7 && all.total.tokens == 12750, "all models preserves raw model variants")
-    check(imported.today(scope: .featured, now: now).tokens == 1500, "today's focused badge agrees with the chart")
-}
+    let store = UsageStore(stateDB: stateDB, trackingDB: trackingDB, workspaceStorageDir: wsDir)
+    store.scan(now: refNow, timeZone: timeZone)
+    check(store.scanned, "usage store marks scanned")
 
-private func testGrokBuildProjectHistory() throws {
-    let csv = """
-    Date,Model,Total Tokens,Cost,Repository
-    2026-03-17T10:00:00Z,grok-4.7,100,$0.02,owner/example
-    2026-03-17T12:00:00Z,composer-2.5,200,$0.04,owner/another
-    2026-03-17T14:00:00Z,third-party,400,$0.08,owner/example
-    2026-03-17T16:00:00Z,grok-4.7,800,$0.16,-
-    """
-    let now = Parse.date("2026-03-17T18:00:00Z")!
-    let imported = try UsageFile.parse(Data(csv.utf8), now: now, timeZone: TimeZone(secondsFromGMT: 0)!)
-    let focused = imported.report(for: .today, scope: .featured, now: now)
-    let all = imported.report(for: .today, scope: .all, now: now)
-    check(focused.projects.map(\.name) == ["another", "example"], "ranks the selected models by project")
-    check(focused.projects.map { $0.total.tokens } == [200, 100], "only explicitly attributed usage is grouped")
-    check(focused.total.tokens == 1100, "unattributed usage still appears in the total")
-    check(all.projects.first?.total.tokens == 500, "all models includes third-party project usage")
+    let todayFeatured = store.report(for: .today, scope: .featured, now: refNow, timeZone: timeZone)
+    let weekFeatured = store.report(for: .week, scope: .featured, now: refNow, timeZone: timeZone)
+    let monthAll = store.report(for: .month, scope: .all, now: refNow, timeZone: timeZone)
+
+    check(todayFeatured.totalTokens == 200_000, "today sums Grok 4.7 + Composer 2.5")
+    check(weekFeatured.totalTokens == 250_000, "7d includes default session resolved to Grok 4.7 via tracking db")
+    check(weekFeatured.models.map(\.name) == ["Grok 4.7", "Composer 2.5"], "featured models ranked by tokens")
+    check(weekFeatured.models.map(\.tokens) == [170_000, 80_000], "Grok 4.7 combines direct + resolved sessions")
+    check(weekFeatured.projects.map(\.name) == ["workspace-alpha", "project-one"],
+          "projects resolve from workspaceStorage and fsPath")
+    check(monthAll.totalTokens == 290_000, "all-models 30d includes third-party model")
+    check(UsageBarMode.tokens.text(for: todayFeatured.totalTokens) == "200.0k tok", "menu bar token text")
+    check(UsageBarMode.icon.text(for: todayFeatured.totalTokens).isEmpty, "icon-only suppresses tokens")
+
+    // Session enrichment replaces "default" model and populates title + contextPct
+    let rawSession = Session(
+        id: "c-grok", project: "project-one", cwd: "/tmp/project-one",
+        state: .idle, label: "", model: "default", lastEvent: "sessionStart",
+        updatedAt: refNow, title: nil
+    )
+    let enriched = Store.enrich(rawSession, with: store.sessionMeta(for: "c-grok"))
+    check(enriched.model == "grok-4.7", "session enrichment resolves default to grok-4.7")
+    check(enriched.title == "Refactor parser", "session enrichment fills title")
+    check(enriched.contextPct == 47, "session enrichment fills context percentage")
+
+    let fallbackSession = Session(
+        id: "unknown-session", project: "p", cwd: "/tmp/p",
+        state: .idle, label: "", model: "default", lastEvent: "sessionStart",
+        updatedAt: refNow, title: nil
+    )
+    check(Store.enrich(fallbackSession, with: nil).model.isEmpty,
+          "unresolved default placeholder is cleared")
 }
 
 private func testGrokQuota() {
@@ -353,9 +382,9 @@ private func testGrokQuota() {
     check(quota?.usedPercent == 100, "accepts the quota from Grok Build 2.x")
     check(quota?.resetsAt == Parse.date("2099-12-15T13:00:31Z"), "reads the plan reset")
     check(quota?.plan == "Premium", "reads the active plan for display")
-    check(UsageBarMode.quota.text(for: UsageTotal(), quota: quota) == quota?.formattedPercent,
-          "quota is visible without an imported report")
-    check(UsageBarMode.quota.text(for: UsageTotal()).isEmpty, "no reading produces no percent badge")
+    check(UsageBarMode.quota.text(for: 0, quota: quota) == quota?.formattedPercent,
+          "quota is visible without token usage")
+    check(UsageBarMode.quota.text(for: 0).isEmpty, "no reading produces no percent badge")
     check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 100) == .systemRed,
           "critical quota is red")
     check(Store.resolveBarTint(sessionState: .idle, quotaPercent: 60) == .systemOrange,
@@ -416,10 +445,8 @@ struct SwiftTestRunner {
             runTest("read_sort_and_prune") { try testReadSortAndPrune() }
             runTest("tint_and_icon") { testTintAndIcon() }
             runTest("cursor_glyph") { testCursorGlyph() }
-            runTest("cursor_usage_report") { try testUsageReport() }
-            runTest("cursor_usage_replacement") { try testUsageReplacement() }
-            runTest("grok_build_model_scope") { try testGrokBuildModelScope() }
-            runTest("grok_build_project_history") { try testGrokBuildProjectHistory() }
+            runTest("cursor_model_formatting") { testCursorModelFormatting() }
+            runTest("local_sqlite_usage_and_enrichment") { try testLocalSQLiteUsageAndEnrichment() }
             runTest("grok_quota") { testGrokQuota() }
             runTest("grok_cli") { try testGrokCLI() }
         }

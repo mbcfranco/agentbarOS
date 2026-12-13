@@ -1,6 +1,6 @@
 // PanelView.swift
 //
-// The Cursor tab of AIStatus shows imported usage alongside live agent sessions.
+// The Cursor tab of AIStatus shows plan quota, local token usage, and live agent sessions.
 
 import AppKit
 import SwiftUI
@@ -9,8 +9,7 @@ enum L10n {
     static let appTitle = "Cursor"
     static let refresh = "Refresh"
     static let sessionsTitle = "Sessions"
-    static let noSessions = "No recent Cursor agent sessions."
-    static let noSessionsHint = "They show up here after your next prompt in Cursor's agent."
+    static let noSessions = "No active sessions."
     static let menuBar = "Menu bar"
     static let animateIcon = "Animate icon"
     static let quit = "Quit"
@@ -19,7 +18,7 @@ enum L10n {
     }
 }
 
-// MARK: - Small building blocks (same look as the other providers)
+// MARK: - Small building blocks (matching GeminiStatus)
 
 private func setPointer(_ inside: Bool) {
     (inside ? NSCursor.pointingHand : NSCursor.arrow).set()
@@ -101,12 +100,32 @@ struct CardTitle: View {
     }
 }
 
+struct SurfaceBadge: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 9, weight: .semibold))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.secondary.opacity(0.16))
+            )
+            .foregroundStyle(.secondary)
+    }
+}
+
 // MARK: - Sessions
 
 struct SessionRow: View {
     let session: Session
     let now: Date
     @State private var hovering = false
+
+    private var modelLabel: String? {
+        CursorModel.sessionDisplayName(for: session.model)
+    }
 
     var body: some View {
         Button {
@@ -118,14 +137,21 @@ struct SessionRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.headline)
                         .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 5) {
-                        Text(session.label.isEmpty ? session.state.title : session.label)
-                        if !session.model.isEmpty {
-                            Text(GrokBuildModel(modelID: session.model)?.rawValue ?? session.model)
-                                .help(session.model)
+                        SurfaceBadge(label: "IDE")
+                        if session.title != nil, !session.project.isEmpty {
+                            Text(session.project)
                         }
+                        if let model = modelLabel {
+                            Text(model).help(session.model)
+                        }
+                        if let ctx = session.contextPct {
+                            Text("ctx \(ctx)%")
+                        }
+                        Text(session.label.isEmpty ? session.state.title : session.label)
                         Text(relativeAge(session.updatedAt, now: now))
                     }
                     .font(.caption2)
@@ -159,6 +185,7 @@ struct SessionRow: View {
 
 struct SessionsCard: View {
     @ObservedObject var store: Store
+    var compact: Bool = false
     @ObservedObject private var settings = Settings.shared
     @State private var dragOrigin: Double?
 
@@ -167,12 +194,18 @@ struct SessionsCard: View {
         Card {
             CardTitle(text: L10n.sessionsTitle, trailing: list.isEmpty ? nil : "\(list.count)")
             if list.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.noSessions)
-                    Text(L10n.noSessionsHint)
+                Text(L10n.noSessions)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if compact {
+                TimelineView(.periodic(from: Date(), by: 30)) { context in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(list) { s in
+                            SessionRow(session: s, now: context.date)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             } else {
                 // Relative times stay right while the panel is open.
                 TimelineView(.periodic(from: Date(), by: 30)) { context in
@@ -222,25 +255,43 @@ struct SessionsCard: View {
 public struct PanelView: View {
     @ObservedObject var store: Store
     private let width: CGFloat
+    private let fillHeight: Bool
     @ObservedObject private var settings = Settings.shared
     @State private var refreshSpin: Double = 0
+    @State private var pillHover = false
 
-    public init(store: Store, width: CGFloat = 306) {
+    public init(store: Store, width: CGFloat = 306, fillHeight: Bool = false) {
         self.store = store
         self.width = width
+        self.fillHeight = fillHeight
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            GrokQuotaCard(state: store.grokQuota)
-            UsageCard(store: store)
-            SessionsCard(store: store)
+            if fillHeight {
+                ScrollView(.vertical) {
+                    cards
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                cards
+            }
             footer
         }
         .padding(12)
         .frame(width: width)
+        .frame(maxHeight: fillHeight ? .infinity : nil, alignment: .top)
         .onAppear { store.panelDidOpen() }
+    }
+
+    private var cards: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GrokQuotaCard(state: store.grokQuota)
+            UsageCard(store: store)
+            SessionsCard(store: store, compact: fillHeight)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var header: some View {
@@ -271,6 +322,7 @@ public struct PanelView: View {
                 }
             }
         }
+        .frame(height: 20)
     }
 
     private var footer: some View {
@@ -298,43 +350,51 @@ public struct PanelView: View {
 
     private var accountMenu: some View {
         let quota = store.grokQuota.reading
-        let name = quota?.accountName ?? "Cursor"
-        return Menu {
-            Picker("Models", selection: $settings.usageModelScope) {
-                ForEach(UsageModelScope.allCases) { scope in
-                    Text(scope.title).tag(scope)
+        let rawName = quota?.accountName ?? "Cursor"
+        let displayName = rawName.count > 13 ? String(rawName.prefix(12)) + "…" : rawName
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(quota == nil ? Color.secondary.opacity(0.45) : Color.green)
+                .frame(width: 6, height: 6)
+            Menu {
+                Section("Models") {
+                    ForEach(UsageModelScope.allCases) { scope in
+                        Button { settings.usageModelScope = scope } label: {
+                            if scope == settings.usageModelScope {
+                                Label(scope.title, systemImage: "checkmark")
+                            } else {
+                                Text(scope.title)
+                            }
+                        }
+                    }
                 }
+            } label: {
+                Text(displayName)
             }
-            Divider()
-            Button(store.usage == nil ? "Import CSV…" : "Replace CSV…") {
-                selectCursorUsageFile(for: store)
-            }
-            .disabled(store.isImportingUsage)
-            Link("Open Cursor usage", destination: K.usageDashboard)
-            Link("Open Grok Build limits", destination: K.grokUsageDashboard)
-        } label: {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(quota == nil ? Color.secondary.opacity(0.45) : Color.green)
-                    .frame(width: 6, height: 6)
-                Text(name).lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 84)
-            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .padding(.horizontal, 7)
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
         .padding(.vertical, 2)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)).allowsHitTesting(false))
-        .help("Account, model filter and usage import")
+        .background(Capsule().fill(Color.primary.opacity(pillHover ? 0.13 : 0.06)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(pillHover ? 0.22 : 0.12)))
+        .onHover { pillHover = $0 }
+        .animation(.easeOut(duration: 0.12), value: pillHover)
+        .help(rawName)
     }
 
     private var menuBarConfigMenu: some View {
         Menu {
-            Picker("Display", selection: $settings.usageBarMode) {
+            Section("Display") {
                 ForEach(UsageBarMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+                    Button { settings.usageBarMode = mode } label: {
+                        if mode == settings.usageBarMode {
+                            Label(mode.title, systemImage: "checkmark")
+                        } else {
+                            Text(mode.title)
+                        }
+                    }
                 }
             }
             Divider()

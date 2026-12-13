@@ -34,7 +34,7 @@ swiftc -O -parse-as-library -D EMBEDDED "${SDK_FLAGS[@]}" -target "$TARGET" \
 # 2. Unit tests, compiled with the sources (HubEmbedding.swift is EMBEDDED-only).
 swiftc "${SWIFTC_ARGS[@]}" \
   -target "$TARGET" \
-  -framework SwiftUI -framework AppKit \
+  -framework SwiftUI -framework AppKit -lsqlite3 \
   -o "$BIN" \
   Sources/Constants.swift \
   Sources/GrokQuota.swift \
