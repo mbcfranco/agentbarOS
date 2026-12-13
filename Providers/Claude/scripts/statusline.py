@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """
-statusline.py — statusline do Claude Code + bomba de dados para a menu bar.
+statusline.py — renders the Claude Code status line and feeds the menu bar.
 
-Lê o JSON que o Claude Code manda no stdin, grava um snapshot em
-<config dir>/claude-bar/usage.json e imprime uma linha para o terminal.
+The script reads the Claude Code JSON payload from stdin, saves a snapshot
+to <config dir>/claude-bar/usage.json, and prints one line to the terminal.
+The config directory comes from CLAUDE_CONFIG_DIR and defaults to ~/.claude,
+so each account writes to its own directory.
 
-O <config dir> e o CLAUDE_CONFIG_DIR desta sessao (~/.claude quando nao ha um),
-entao cada conta do Claude Code escreve no seu proprio diretorio -- ver
-state_dir() logo abaixo.
-
-NAO faz chamada de rede. NAO le credencial. NAO escreve fora de
-<config dir>/claude-bar/. Sai com 0 em qualquer situacao para nunca
-derrubar a statusline.
+The script uses local status data, writes only inside <config dir>/claude-bar/,
+and exits with code 0 even if it encounters an error.
 """
 
 import json
@@ -21,14 +18,11 @@ import time
 
 
 def state_dir():
-    """Diretorio de estado desta conta: <config dir do Claude Code>/claude-bar.
+    """Return the state directory for this Claude Code account.
 
-    Cada conta vive num CLAUDE_CONFIG_DIR proprio (a padrao e ~/.claude), e o
-    estado segue essa divisao em vez de um diretorio unico e compartilhado. Nao e
-    organizacao: e o que impede o uso de uma conta sobrescrever o da outra no
-    mesmo usage.json, o DEBUG de uma capturar conversa da outra, e desinstalar
-    uma conta levar junto o estado das demais. O app acha as contas pelo mesmo
-    caminho -- ver Accounts.discover no ClaudeBarLocal.swift.
+    Keeping state under CLAUDE_CONFIG_DIR isolates usage, debug logs, and
+    uninstall operations by account. See Accounts.discover in ClaudeBarLocal.swift
+    for how the app finds accounts.
     """
     cfg = os.environ.get("CLAUDE_CONFIG_DIR", "").strip() or "~/.claude"
     return os.path.join(os.path.expanduser(cfg), "claude-bar")
@@ -49,10 +43,10 @@ RED = "\033[31m"
 
 
 def atomic_write(path, payload):
-    """Grava JSON atomicamente (tmp + rename) para o leitor nunca ver arquivo pela metade.
+    """Write JSON atomically so readers always see a complete file.
 
-    O tmp ja nasce 0600 e o diretorio 0700: sem janela world-readable, e outro
-    usuario local nao lista seus session ids nem nomes de projeto.
+    Create temporary files with mode 0600 and new directories with mode 0700
+    to keep session IDs and project names private.
     """
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = "%s.tmp.%d" % (path, os.getpid())
@@ -70,11 +64,9 @@ def atomic_write(path, payload):
 
 
 def debug_dump(raw):
-    """Se <config dir>/claude-bar/DEBUG existir, apenda o stdin cru para inspecao.
+    """Append raw stdin when this account's claude-bar/DEBUG file exists.
 
-    A flag e por conta, e nao global, de proposito: ligar o diagnostico numa
-    conta nao pode fazer o stdin cru de outra -- que carrega conteudo de sessao --
-    parar no mesmo arquivo.
+    The per-account flag keeps session contents in that account's debug log.
     """
     try:
         if not os.path.exists(DEBUG_FLAG):
@@ -103,10 +95,9 @@ def color_for(pct):
 
 
 def fmt_reset(epoch):
-    """resets_at da statusline e epoch Unix em segundos (confirmado na doc).
+    """Format the reset time from a Unix timestamp in seconds.
 
-    Protegido de qualquer forma: esta funcao e chamada na montagem da linha, e
-    uma excecao aqui abortaria o print inteiro -- a statusline sairia vazia.
+    Skip malformed timestamps so the rest of the status line can still render.
     """
     try:
         if not epoch:
@@ -115,7 +106,7 @@ def fmt_reset(epoch):
     except (TypeError, ValueError):
         return None
     if delta <= 0:
-        return "agora"
+        return "now"
     h, m = delta // 3600, (delta % 3600) // 60
     return ("%dh%02dm" % (h, m)) if h else ("%dm" % m)
 
@@ -152,15 +143,14 @@ def main():
         "seven_day_resets_at": seven.get("resets_at"),
     }
 
-    # usage.json so e reescrito quando ha numero de limite; assim a menu bar
-    # nao perde o ultimo valor bom nas primeiras chamadas da sessao.
+    # Keep the last known limits until the payload includes a limit value.
     try:
         if five_pct is not None or seven_pct is not None:
             atomic_write(USAGE_FILE, snapshot)
     except Exception:
         pass
 
-    # carimba modelo/contexto na sessao (a menu bar mostra por sessao)
+    # Record the model and context usage for the menu bar's per-session view.
     try:
         sess_path = os.path.join(SESSIONS_DIR, "%s.json" % session_id)
         current = {}

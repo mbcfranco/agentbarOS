@@ -1,35 +1,31 @@
 #!/usr/bin/env python3
 """
-hook.py — registra o estado de cada sessao do Claude Code em disco.
+hook.py — records each Claude Code session's state on disk.
 
-Um unico script atende varios eventos. Ele le o JSON do stdin, olha o campo
-hook_event_name e grava o estado da sessao em
-<config dir>/claude-bar/sessions/<session_id>.json -- onde <config dir> e o
-CLAUDE_CONFIG_DIR desta sessao (~/.claude quando nao ha um), para que cada conta
-do Claude Code tenha o seu. Ver state_dir() abaixo.
+The script reads a JSON event from stdin and uses hook_event_name to update
+<config dir>/claude-bar/sessions/<session_id>.json. The config directory comes
+from CLAUDE_CONFIG_DIR and defaults to ~/.claude, so each account has its own
+session files.
 
-Ele NAO decide nada: nunca imprime permissionDecision, nunca sai com codigo 2.
-Sai sempre 0. Se quebrar, o Claude Code segue normal.
+The hook always exits with code 0 and leaves permission decisions to Claude Code.
 
-Eventos usados:
-  SessionStart      -> registra sessao (state=idle)
+Events:
+  SessionStart      -> registers the session (state=idle)
   UserPromptSubmit  -> state=working
-  PermissionRequest -> state=waiting  (sinal primario: dispara no instante do pedido)
-  PermissionDenied  -> state=working  (voce negou; o Claude segue)
-  PostToolUse       -> state=working  (a ferramenta rodou: aprovacao saiu)
-  PostToolUseFailure-> state=working  (idem, com erro)
+  PermissionRequest -> state=waiting (fires when approval is requested)
+  PermissionDenied  -> state=working (Claude Code continues after denial)
+  PostToolUse       -> state=working (the tool ran)
+  PostToolUseFailure -> state=working (the tool ran and failed)
   Notification      -> state=waiting (permission_prompt / agent_needs_input)
-                       ou idle (idle_prompt)
+                       or idle (idle_prompt)
   Stop              -> state=done
-  SessionEnd        -> remove o arquivo da sessao
+  SessionEnd        -> removes the session file
 
-Por que PermissionRequest e nao so Notification: o Claude Code so emite a
-Notification de permission_prompt num setInterval de 6s, e apenas se voce nao
-encostou no teclado desde que o dialogo abriu (ele reseta lastInteractionTime
-ao montar). Aprovacao respondida em menos de 6s -- a maioria -- nunca gerava
-evento, e a sessao bloqueada ficava invisivel na menu bar. PermissionRequest
-dispara junto com o pedido, sem janela nem gate de foco. A Notification fica
-como rede de seguranca (agent_needs_input, elicitation, versoes antigas).
+PermissionRequest captures approval prompts as soon as they appear. Claude Code
+checks for permission_prompt notifications every six seconds and only emits them
+if there has been no keyboard input since the dialog opened. Short waits can
+therefore go unnoticed. Notification also covers agent input, elicitation, and
+older Claude Code versions.
 """
 
 import json
@@ -39,14 +35,11 @@ import time
 
 
 def state_dir():
-    """Diretorio de estado desta conta: <config dir do Claude Code>/claude-bar.
+    """Return the state directory for this Claude Code account.
 
-    Cada conta vive num CLAUDE_CONFIG_DIR proprio (a padrao e ~/.claude), e o
-    estado segue essa divisao em vez de um diretorio unico e compartilhado. Nao e
-    organizacao: e o que impede o uso de uma conta sobrescrever o da outra no
-    mesmo usage.json, o DEBUG de uma capturar conversa da outra, e desinstalar
-    uma conta levar junto o estado das demais. O app acha as contas pelo mesmo
-    caminho -- ver Accounts.discover no ClaudeBarLocal.swift.
+    Keeping state under CLAUDE_CONFIG_DIR isolates usage, debug logs, and
+    uninstall operations by account. See Accounts.discover in ClaudeBarLocal.swift
+    for how the app finds accounts.
     """
     cfg = os.environ.get("CLAUDE_CONFIG_DIR", "").strip() or "~/.claude"
     return os.path.join(os.path.expanduser(cfg), "claude-bar")
@@ -57,19 +50,17 @@ SESSIONS_DIR = os.path.join(STATE_DIR, "sessions")
 DEBUG_FLAG = os.path.join(STATE_DIR, "DEBUG")
 DEBUG_LOG = os.path.join(STATE_DIR, "debug.jsonl")
 
-# notification_type que significa "o Claude travou e esta esperando voce".
-# Laranja e reservado para o que bloqueia o trabalho: idle_prompt NAO entra aqui,
-# porque "terminou, e sua vez" ja e o Stop -> done (verde). Laranja em tudo vira
-# ruido e voce para de olhar.
+# Reserve the orange indicator for prompts that block work. An idle_prompt
+# indicates inactivity, and Stop already marks a finished turn in green.
 WAITING_TYPES = ("permission_prompt", "agent_needs_input", "elicitation_dialog")
 IDLE_TYPES = ("idle_prompt",)
-# Notificacoes que nao dizem nada sobre o estado da sessao: nao gravam.
+# These notifications leave the recorded session state as it is.
 IGNORED_TYPES = ("auth_success", "agent_completed", "elicitation_complete",
                  "elicitation_response")
 
 
 def atomic_write(path, payload):
-    """Grava JSON atomicamente. O tmp ja nasce 0600 (nao ha janela world-readable)."""
+    """Write JSON atomically using a temporary file created with mode 0600."""
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = "%s.tmp.%d" % (path, os.getpid())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -86,14 +77,10 @@ def atomic_write(path, payload):
 
 
 def debug_dump(raw):
-    """Se <config dir>/claude-bar/DEBUG existir, apenda o stdin cru para inspecao.
+    """Append raw stdin when this account's claude-bar/DEBUG file exists.
 
-    A flag e por conta, e nao global, de proposito: ligar o diagnostico numa
-    conta nao pode fazer o stdin cru de outra -- que carrega conteudo de sessao --
-    parar no mesmo arquivo.
-
-    Flag por arquivo em vez de env var: hooks nao herdam ambiente de shell de
-    forma confiavel, e um touch/rm liga e desliga.
+    The per-account flag keeps session contents in that account's debug log.
+    A file works even when the hook does not inherit the shell environment.
     """
     try:
         if not os.path.exists(DEBUG_FLAG):
@@ -106,54 +93,53 @@ def debug_dump(raw):
         pass
 
 
-# Ferramentas cujo PostToolUse encerra uma espera. Guardado por nome porque o
-# PermissionRequest nao carrega tool_use_id: com chamadas em paralelo (uma
-# auto-aprovada, outra no dialogo) casar pelo nome evita que o PostToolUse da
-# aprovada apague o waiting da que ainda esta parada.
+# These events can resolve a pending approval. PermissionRequest omits
+# tool_use_id, so match by tool name to keep a concurrent call to a different
+# tool from clearing the pending state.
 RESOLVING_EVENTS = ("PostToolUse", "PostToolUseFailure")
 
 
 def classify(event, data):
-    """Devolve (state, label) a partir do evento."""
+    """Return the state and label for the event."""
     if event == "SessionStart":
         return "idle", ""
     if event == "UserPromptSubmit":
-        return "working", "processando"
+        return "working", "processing"
     if event == "Stop":
-        return "done", "terminou"
+        return "done", "finished"
     if event == "PermissionRequest":
         tool = str(data.get("tool_name") or "").strip()
-        # So o nome da ferramenta. tool_input nao entra no label: ele carrega o
-        # comando/arquivo inteiro, e esse arquivo vira texto na menu bar.
-        return "waiting", ("aprovar %s" % tool) if tool else "aguardando aprovacao"
+        # Use the tool name because tool_input can contain the full command or
+        # file contents, and this label appears in the menu bar.
+        return "waiting", ("approve %s" % tool) if tool else "awaiting approval"
     if event == "PermissionDenied":
-        return "working", "processando"
+        return "working", "processing"
     if event == "Notification":
         return classify_notification(data)
     return None, ""
 
 
 def classify_notification(data):
-    """Classifica por notification_type; cai para heuristica de texto se faltar."""
+    """Classify by notification_type, falling back to the message."""
     ntype = str(data.get("notification_type") or "")
     msg = str(data.get("message") or "")
     if ntype:
         if ntype in WAITING_TYPES:
-            return "waiting", msg or "precisa de voce"
+            return "waiting", msg or "needs you"
         if ntype in IDLE_TYPES:
-            return "idle", msg or "ocioso"
+            return "idle", msg or "idle"
         if ntype in IGNORED_TYPES:
             return None, ""
-        # Tipo novo/desconhecido: nao inventa estado.
+        # Leave the state unchanged for unrecognized notification types.
         return None, ""
 
-    # Fallback para versoes do Claude Code sem notification_type.
+    # Older Claude Code versions omit notification_type.
     low = msg.lower()
     if "permission" in low or "approve" in low or "permiss" in low:
-        return "waiting", msg or "aguardando aprovacao"
+        return "waiting", msg or "awaiting approval"
     if "waiting for your input" in low or "idle" in low:
-        return "idle", msg or "ocioso"
-    return "waiting", msg or "precisa de voce"
+        return "idle", msg or "idle"
+    return "waiting", msg or "needs you"
 
 
 def main():
@@ -185,15 +171,14 @@ def main():
         current = {}
 
     if event in RESOLVING_EVENTS:
-        # PostToolUse dispara em toda ferramenta. Se a sessao nao estava travada,
-        # nao ha nada a dizer: sai sem escrever, para nao pagar um write por
-        # chamada de ferramenta so para regravar o mesmo estado.
+        # PostToolUse fires for every tool call. Write only when the event
+        # resolves a pending approval.
         if current.get("state") != "waiting":
             return 0
         pending = current.get("waiting_tool") or ""
         if pending and str(data.get("tool_name") or "") != pending:
             return 0
-        state, label = "working", "processando"
+        state, label = "working", "processing"
     else:
         state, label = classify(event, data)
         if state is None:
