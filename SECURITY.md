@@ -33,9 +33,9 @@ AIStatus is meant to be small enough to audit in one sitting:
   `codex app-server`, `grok usage --json`).
 - **No tokens, no Keychain, no auth files.** The app never links the
   `Security` framework, never calls `/usr/bin/security`, and never reads the
-  tools' credential files. Cursor usage history comes from a CSV selected by the user.
-  AIStatus saves daily totals by model and, when available, by project. It
-  leaves out account and agent IDs.
+  tools' credential files. Cursor token usage is read locally from Cursor's
+  SQLite composer metadata (`mode=ro&immutable=1`), reading only non-secret
+  token counts, model names, titles, and project names.
 - **No third-party dependencies and no prebuilt binaries.** Swift uses Apple
   system frameworks; Python uses the standard library. You compile the app
   yourself with `./build.sh`.

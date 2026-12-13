@@ -25,7 +25,7 @@ the tools run as hooks.
 | Claude Code | ✓ | ✓ | ✓ |
 | Gemini (Antigravity) | ✓ | ✓ | ✓ (tokens when a model has no public price) |
 | Codex | ✓ | ✓ | ✓ (tokens when a model has no public price) |
-| Cursor | ✓ | ✓ (through the Grok Build CLI) | CSV import (tokens and reported cost) |
+| Cursor | ✓ | ✓ (through the Grok Build CLI) | ✓ (tokens from local Cursor state) |
 
 ### Where the data comes from
 
@@ -37,7 +37,7 @@ reports through its own CLI:
 | Claude Code | Hooks and statusLine for sessions. Limits from `claude -p /usage`, the Claude Code usage cache, the Claude desktop app's local usage history, and statusLine snapshots. Cost from local project transcripts. |
 | Gemini (Antigravity) | Hooks and statusLine for sessions. Limits from `agy usage --json`, statusLine snapshots, and the Antigravity IDE and desktop app's local SQLite state. Cost from local Antigravity transcripts. |
 | Codex | Hooks and local SQLite thread metadata for sessions. Limits from `codex app-server` (local JSON-RPC over stdio) and rollout logs. Cost from local rollout logs. |
-| Cursor | Hooks for live sessions. The signed-in Grok Build CLI for plan quota. A Cursor Usage CSV you select for historical tokens and reported cost. |
+| Cursor | Hooks and local Cursor SQLite metadata for sessions. The signed-in Grok Build CLI for plan quota. Local Cursor SQLite (`state.vscdb` and `ai-code-tracking.db`, read-only) for token usage by model and project. |
 
 ### Cursor usage
 
@@ -47,19 +47,11 @@ reset date for the plan allowance.
 The CLI handles sign-in. Select **Grok Build plan quota** in the
 **Menu bar** menu to show the percentage in the menu bar.
 
-Export a CSV from Cursor’s Usage dashboard, then use **Import CSV…** in the
-Cursor account menu. The history shows Grok 4.7 and Composer 2.5 by default.
-Select **All models** in the same menu to include the rest of the export.
-The panel shows tokens and reported costs by model for today, the last seven
-days, or the last 30 days. It shows a project breakdown if the export includes
-project or repository names.
-When the export supplies no cost, the panel shows tokens. The **Menu bar** menu
-can show today’s imported tokens or reported cost alongside the Cursor icon.
-[Cursor Usage dashboard](https://cursor.com/dashboard/usage)
-
-Use **Replace CSV…** to refresh the report with a new export. Each import replaces
-the previous snapshot, so overlapping exports never double count. AIStatus keeps
-daily model and project totals locally.
+Token usage is read automatically from Cursor’s local SQLite state
+(`state.vscdb` and `ai-code-tracking.db`, opened read-only). By default the
+panel focuses on Grok 4.7 and Composer models; select **All models** in the
+Cursor account menu to include other models. The **Menu bar** menu can also
+show today’s tokens alongside the Cursor icon.
 
 ## Privacy
 

@@ -238,6 +238,14 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.run_hook(payload("beforeShellExecution", command=SECRET_COMMAND)), {})
         self.assertFalse(os.path.exists(self.sessions))
 
+    def test_default_model_placeholder_is_ignored(self):
+        self.run_hook(payload("sessionStart", session_id=CONV, model="default"), "sessionStart")
+        self.assertNotIn("model", self.session())
+        self.run_hook(payload("beforeSubmitPrompt", model="grok-4.7"), "beforeSubmitPrompt")
+        self.assertEqual(self.session()["model"], "grok-4.7")
+        self.run_hook(payload("stop", status="completed", model="default"), "stop")
+        self.assertEqual(self.session()["model"], "grok-4.7")
+
 
 if __name__ == "__main__":
     unittest.main()

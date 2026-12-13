@@ -197,7 +197,14 @@ def record(event, data):
         "last_event": event,
         "updated_at": now,
     }
-    model = clean_model(data.get("model")) or clean_model(current.get("model"))
+    raw_model = clean_model(data.get("model"))
+    prev_model = clean_model(current.get("model"))
+    if raw_model and raw_model.lower() != "default":
+        model = raw_model
+    elif prev_model and prev_model.lower() != "default":
+        model = prev_model
+    else:
+        model = ""
     if model:
         out["model"] = model
     generation = sanitize_id(data.get("generation_id"))

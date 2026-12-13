@@ -93,6 +93,8 @@ State dirs (unchanged from the standalone apps, so existing data keeps working):
   terminal CLI for plan quota via `grok usage --json` and the account label via
   `grok whoami --format json`. The tab displays the CLI's actual quota period.
   The hub’s five-hour ranking uses only five-hour readings.
-- For Cursor history, AIStatus saves daily per-model totals, optional project
-  totals, and import metadata from user-selected Usage CSVs in
-  `~/.cursor/cursor-bar/usage/report.json`.
+- For Cursor token usage and session enrichment, AIStatus opens Cursor's local
+  SQLite stores (`state.vscdb` and `ai-code-tracking.db`) read-only
+  (`mode=ro&immutable=1`) and reads only non-secret composer token counts,
+  model names, conversation titles, context percentages, and workspace project
+  names.

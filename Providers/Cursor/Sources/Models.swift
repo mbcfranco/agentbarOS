@@ -59,10 +59,11 @@ struct Session: Identifiable, Equatable {
     let cwd: String
     let state: SessionState
     let label: String
-    let model: String
+    var model: String
     let lastEvent: String
     let updatedAt: Date
     var title: String?
+    var contextPct: Int? = nil
 
     var headline: String {
         if let t = title, !t.isEmpty { return t }

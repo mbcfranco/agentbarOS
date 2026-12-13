@@ -1,18 +1,67 @@
+// Usage.swift
+//
+// Automatic local usage and session-metadata scanner for Cursor.
+// Reads only non-secret composer metadata from Cursor's local SQLite stores
+// (opened read-only with mode=ro&immutable=1):
+//   - ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
+//     (composerHeaders + composerData:<id> promptTokenBreakdown / contextTokensUsed / modelConfig / name)
+//   - ~/.cursor/ai-tracking/ai-code-tracking.db
+//     (ai_code_hashes model fallback when a composer's modelConfig says "default")
+//   - ~/Library/Application Support/Cursor/User/workspaceStorage/<id>/workspace.json
+//     (folder name when workspaceIdentifier is omitted on composerData)
+
 import Foundation
+import SQLite3
 
-enum GrokBuildModel: String {
-    case grok47 = "Grok 4.7"
-    case composer25 = "Composer 2.5"
+// MARK: - Model classification
 
-    init?(modelID: String) {
+enum CursorModel {
+    /// True when the raw model string is empty or Cursor's placeholder "default".
+    static func isPlaceholder(_ raw: String) -> Bool {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.isEmpty || lower == "default"
+    }
+
+    /// Recognizes the user's primary Cursor models (Grok 4.7 and Composer variants)
+    /// and returns a clean display name. Returns nil for other models.
+    static func featuredName(for modelID: String) -> String? {
         let name = modelID.split(separator: "/").last ?? modelID[...]
         var parts = name.lowercased().split { !$0.isLetter && !$0.isNumber }
         if parts.first == "cursor" || parts.first == "xai" { parts.removeFirst() }
-        switch Array(parts.prefix(3)) {
-        case ["grok", "4", "7"]: self = .grok47
-        case ["composer", "2", "5"]: self = .composer25
-        default: return nil
+        guard let head = parts.first else { return nil }
+        if head == "grok" {
+            if parts.count >= 3 && parts[1] == "4" && parts[2] == "7" {
+                return "Grok 4.7"
+            }
+            return nil
         }
+        if head == "composer" {
+            if parts.count >= 3 && parts[1] == "2" && parts[2] == "5" {
+                return "Composer 2.5"
+            }
+            if parts.count >= 2 && parts[1].allSatisfy(\.isNumber) {
+                if parts.count >= 3 && parts[2].allSatisfy(\.isNumber) {
+                    return "Composer \(parts[1]).\(parts[2])"
+                }
+                return "Composer \(parts[1])"
+            }
+            return "Composer"
+        }
+        return nil
+    }
+
+    /// Display name for a session row (hides empty/"default" placeholders).
+    static func sessionDisplayName(for raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isPlaceholder(trimmed) else { return nil }
+        return featuredName(for: trimmed) ?? trimmed
+    }
+
+    /// Display name for the Tokens breakdown.
+    static func reportDisplayName(for raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isPlaceholder(trimmed) { return "Auto" }
+        return featuredName(for: trimmed) ?? trimmed
     }
 }
 
@@ -24,8 +73,10 @@ enum UsageModelScope: String, CaseIterable, Identifiable {
 
     func reportLabel(for modelID: String) -> String? {
         switch self {
-        case .featured: return GrokBuildModel(modelID: modelID)?.rawValue
-        case .all: return modelID
+        case .featured:
+            return CursorModel.featuredName(for: modelID)
+        case .all:
+            return CursorModel.reportDisplayName(for: modelID)
         }
     }
 }
@@ -47,7 +98,7 @@ enum UsagePeriod: Int, CaseIterable, Identifiable {
 }
 
 enum UsageBarMode: String, CaseIterable, Identifiable {
-    case quota, icon, tokens, cost
+    case quota, icon, tokens
 
     var id: Self { self }
 
@@ -55,328 +106,428 @@ enum UsageBarMode: String, CaseIterable, Identifiable {
         switch self {
         case .quota: return "Grok Build plan quota"
         case .icon: return "Icon only"
-        case .tokens: return "Today's imported tokens"
-        case .cost: return "Today's reported cost"
+        case .tokens: return "Today's tokens"
         }
     }
 
-    func text(for total: UsageTotal, quota: GrokQuota? = nil) -> String {
-        if self == .quota { return quota?.formattedPercent ?? "" }
-        guard self != .icon, total.events > 0 else { return "" }
-        if self == .cost, total.costEntries == total.events, let cost = total.reportedCost {
-            return UsageFormat.dollars(cost)
+    func text(for todayTokens: Int64, quota: GrokQuota? = nil) -> String {
+        switch self {
+        case .quota:
+            return quota?.formattedPercent ?? ""
+        case .icon:
+            return ""
+        case .tokens:
+            guard todayTokens > 0 else { return "" }
+            return UsageFormat.tokens(todayTokens) + " tok"
         }
-        return UsageFormat.tokens(total.tokens) + " tok"
-    }
-}
-
-struct UsageTotal: Codable, Equatable {
-    private(set) var tokens: Int64 = 0
-    private(set) var events = 0
-    private(set) var costEntries = 0
-    private var cost: Decimal = 0
-
-    var reportedCost: Decimal? { costEntries == 0 ? nil : cost }
-
-    mutating func record(tokens: Int64, cost: Decimal?) {
-        addTokens(tokens)
-        events += 1
-        if let cost {
-            self.cost += cost
-            costEntries += 1
-        }
-    }
-
-    mutating func merge(_ other: Self) {
-        addTokens(other.tokens)
-        events += other.events
-        costEntries += other.costEntries
-        cost += other.cost
-    }
-
-    private mutating func addTokens(_ count: Int64) {
-        let (sum, overflow) = tokens.addingReportingOverflow(count)
-        tokens = overflow ? Int64.max : sum
-    }
-}
-
-struct UsageReport {
-    let total: UsageTotal
-    let daily: [(date: Date, total: UsageTotal)]
-    let projects: [(name: String, total: UsageTotal)]
-    let models: [(name: String, total: UsageTotal)]
-}
-
-struct UsageImport: Codable {
-    let importedAt: Date
-    let timeZone: TimeZone
-    let skippedRows: Int
-    // Keep only per-day and per-model totals. The CSV can include user and agent IDs.
-    let days: [Date: [String: UsageTotal]]
-    // Older reports and exports without a project column have no project totals.
-    let projectsByDay: [Date: [String: [String: UsageTotal]]]?
-
-    var firstDay: Date? { days.keys.min() }
-    var lastDay: Date? { days.keys.max() }
-
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
-    }
-
-    func today(scope: UsageModelScope = .all, now: Date = Date()) -> UsageTotal {
-        let models = days[calendar.startOfDay(for: now)] ?? [:]
-        return models.reduce(into: UsageTotal()) { total, model in
-            if scope.reportLabel(for: model.key) != nil { total.merge(model.value) }
-        }
-    }
-
-    func report(for period: UsagePeriod, scope: UsageModelScope = .all, now: Date = Date()) -> UsageReport {
-        let calendar = calendar
-        let today = calendar.startOfDay(for: now)
-        var models: [String: UsageTotal] = [:]
-        var projects: [String: UsageTotal] = [:]
-        var total = UsageTotal()
-        let daily = (0..<period.rawValue).reversed().compactMap { offset -> (Date, UsageTotal)? in
-            guard let dayInWindow = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let date = calendar.startOfDay(for: dayInWindow)
-            var day = UsageTotal()
-            for (name, value) in days[date] ?? [:] {
-                guard let displayName = scope.reportLabel(for: name) else { continue }
-                models[displayName, default: UsageTotal()].merge(value)
-                day.merge(value)
-            }
-            for (model, projectTotals) in projectsByDay?[date] ?? [:] where scope.reportLabel(for: model) != nil {
-                for (project, value) in projectTotals {
-                    projects[project, default: UsageTotal()].merge(value)
-                }
-            }
-            total.merge(day)
-            return (date, day)
-        }
-        return UsageReport(total: total, daily: daily, projects: ranked(projects), models: ranked(models))
-    }
-
-    private func ranked(_ totals: [String: UsageTotal]) -> [(name: String, total: UsageTotal)] {
-        totals.sorted {
-            if $0.value.tokens != $1.value.tokens { return $0.value.tokens > $1.value.tokens }
-            return $0.key.localizedStandardCompare($1.key) == .orderedAscending
-        }.map { ($0.key, $0.value) }
     }
 }
 
 enum UsageFormat {
     static func tokens(_ amount: Int64) -> String {
-        switch amount {
-        case 1_000_000_000...: return compact(amount, unit: 1_000_000_000, suffix: "B")
-        case 1_000_000...: return compact(amount, unit: 1_000_000, suffix: "M")
-        case 1_000...: return compact(amount, unit: 1_000, suffix: "k")
-        default: return amount.formatted()
-        }
+        if amount >= 1_000_000_000 { return String(format: "%.1fB", Double(amount) / 1_000_000_000) }
+        if amount >= 1_000_000 { return String(format: "%.1fM", Double(amount) / 1_000_000) }
+        if amount >= 1_000 { return String(format: "%.1fk", Double(amount) / 1_000) }
+        return "\(amount)"
     }
 
-    private static func compact(_ amount: Int64, unit: Double, suffix: String) -> String {
-        (Double(amount) / unit).formatted(.number.precision(.fractionLength(0...1))) + suffix
-    }
-
-    static func dollars(_ amount: Decimal) -> String {
-        let currency = Decimal.FormatStyle.Currency(code: "USD").precision(.fractionLength(2...4))
-        let minimum = Decimal(sign: .plus, exponent: -4, significand: 1)
-        if amount > 0 && amount < minimum { return "<" + minimum.formatted(currency) }
-        return amount.formatted(currency)
+    static func shortDay(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.abbreviated).day())
     }
 }
 
-enum UsageImportError: LocalizedError {
-    case tooLarge, unreadable, invalidCSV, missingColumns, noUsableRows, couldNotSave
+// MARK: - Usage records and reports
 
-    var errorDescription: String? {
-        switch self {
-        case .tooLarge: return "Choose a usage export smaller than 32 MB."
-        case .unreadable: return "Could not read the selected file."
-        case .invalidCSV: return "The selected file is not a valid UTF-8 CSV."
-        case .missingColumns: return "Choose a Cursor Usage CSV with Date, Model and Total Tokens columns."
-        case .noUsableRows: return "This export has no usable usage rows."
-        case .couldNotSave: return "Could not save the import. Your previous report is still available."
-        }
-    }
+struct SessionMetadata: Equatable {
+    let model: String?
+    let title: String?
+    let contextPct: Int?
+    let project: String?
 }
 
-enum UsageFile {
-    private static let maxBytes = 32 * 1024 * 1024
-
-    static func read(from path: URL) -> UsageImport? {
-        guard let data = try? Data(contentsOf: path) else { return nil }
-        return try? JSONDecoder().decode(UsageImport.self, from: data)
-    }
-
-    static func replace(with csv: URL, at path: URL) throws -> UsageImport {
-        guard let values = try? csv.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              values.isRegularFile == true, let size = values.fileSize else {
-            throw UsageImportError.unreadable
-        }
-        guard size <= maxBytes else { throw UsageImportError.tooLarge }
-        guard let handle = try? FileHandle(forReadingFrom: csv) else { throw UsageImportError.unreadable }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: maxBytes + 1) else { throw UsageImportError.unreadable }
-        guard data.count <= maxBytes else { throw UsageImportError.tooLarge }
-        let usage = try parse(data)
-        do {
-            try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(usage).write(to: path, options: .atomic)
-        } catch {
-            throw UsageImportError.couldNotSave
-        }
-        return usage
-    }
-
-    static func parse(_ data: Data, now: Date = Date(), timeZone: TimeZone = .current) throws -> UsageImport {
-        let bom: [UInt8] = [0xef, 0xbb, 0xbf]
-        let bytes = data.starts(with: bom) ? data.dropFirst(bom.count) : data
-        let dateFormat = ISO8601DateFormatter()
-        dateFormat.formatOptions = [.withInternetDateTime]
-        let fractionalDateFormat = ISO8601DateFormatter()
-        fractionalDateFormat.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        var columns: Columns?
-        var days: [Date: [String: UsageTotal]] = [:]
-        var projectsByDay: [Date: [String: [String: UsageTotal]]] = [:]
-        var skippedRows = 0
-
-        try CSV.scan(bytes) { fields in
-            guard fields.contains(where: { !$0.isEmpty }) else { return }
-            guard let header = columns else {
-                columns = try Columns(fields)
-                return
-            }
-            guard fields.count == header.count,
-                  let date = fractionalDateFormat.date(from: fields[header.date])
-                        ?? dateFormat.date(from: fields[header.date]),
-                  let tokens = integer(fields[header.tokens]) else {
-                skippedRows += 1
-                return
-            }
-            let rawModel = fields[header.model].prefix(96)
-            let cleanedModel = String(rawModel.unicodeScalars.filter {
-                !CharacterSet.controlCharacters.contains($0)
-            })
-            let model = cleanedModel.isEmpty || cleanedModel == "-" ? "Unknown model" : cleanedModel
-            let day = calendar.startOfDay(for: date)
-            let reportedCost = header.cost.flatMap { decimal(fields[$0]) }
-            days[day, default: [:]][model, default: UsageTotal()].record(tokens: tokens, cost: reportedCost)
-            if let projectIndex = header.project, let project = projectLabel(fields[projectIndex]) {
-                projectsByDay[day, default: [:]][model, default: [:]][project, default: UsageTotal()]
-                    .record(tokens: tokens, cost: reportedCost)
-            }
-        }
-
-        guard columns != nil else { throw UsageImportError.missingColumns }
-        guard !days.isEmpty else { throw UsageImportError.noUsableRows }
-        return UsageImport(importedAt: now, timeZone: timeZone, skippedRows: skippedRows, days: days,
-                           projectsByDay: projectsByDay.isEmpty ? nil : projectsByDay)
-    }
-
-    private struct Columns {
-        let count: Int
-        let date: Int
-        let model: Int
-        let tokens: Int
-        let cost: Int?
-        let project: Int?
-
-        init(_ fields: [String]) throws {
-            let names = fields.map { $0.lowercased() }
-            guard let date = names.firstIndex(of: "date"),
-                  let model = names.firstIndex(of: "model"),
-                  let tokens = names.firstIndex(of: "total tokens") else {
-                throw UsageImportError.missingColumns
-            }
-            self.count = fields.count
-            self.date = date
-            self.model = model
-            self.tokens = tokens
-            self.cost = names.firstIndex(of: "cost")
-            self.project = names.firstIndex(of: "project") ?? names.firstIndex(of: "repository")
-        }
-    }
-
-    private static func projectLabel(_ field: String) -> String? {
-        let location = field.replacingOccurrences(of: "\\", with: "/")
-        guard let last = location.split(separator: "/").last, last != "-" else { return nil }
-        let label = String(last.prefix(96).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
-        return label.isEmpty ? nil : label
-    }
-
-    private static func integer(_ field: String) -> Int64? {
-        guard field.wholeMatch(of: countPattern) != nil else { return nil }
-        let cleaned = field.replacingOccurrences(of: ",", with: "")
-        return Int64(cleaned)
-    }
-
-    private static let usdFormat = Locale(identifier: "en_US_POSIX")
-    private static let countPattern = #/^([0-9]+|[0-9]{1,3}(,[0-9]{3})+)$/#
-    private static let costPattern = #/^\$?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\.[0-9]+)?$/#
-
-    private static func decimal(_ field: String) -> Decimal? {
-        guard field.count <= 32, field.wholeMatch(of: costPattern) != nil else { return nil }
-        let cleaned = field.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "$"))
-        return Decimal(string: cleaned, locale: usdFormat)
-    }
+struct ComposerUsageRecord: Equatable {
+    let id: String
+    let dayKey: String // yyyy-MM-dd in local timezone
+    let model: String
+    let project: String
+    let tokens: Int64
 }
 
-private enum CSV {
-    private enum State {
-        case field, quoted, afterQuote
+struct UsageReport {
+    let totalTokens: Int64
+    let daily: [(date: Date, tokens: Int64)]
+    let projects: [(name: String, tokens: Int64)]
+    let models: [(name: String, tokens: Int64)]
+}
+
+// MARK: - Local SQLite scanner
+
+final class UsageStore {
+    private let lock = NSLock()
+    private let stateDB: URL
+    private let trackingDB: URL
+    private let workspaceStorageDir: URL
+    private var _scanned = false
+    private var records: [ComposerUsageRecord] = []
+    private var sessionMetaById: [String: SessionMetadata] = [:]
+    private var workspaceProjectCache: [String: String] = [:]
+
+    init(
+        stateDB: URL = K.cursorStateDB,
+        trackingDB: URL = K.aiTrackingDB,
+        workspaceStorageDir: URL = K.cursorWorkspaceStorageDir
+    ) {
+        self.stateDB = stateDB
+        self.trackingDB = trackingDB
+        self.workspaceStorageDir = workspaceStorageDir
     }
 
-    static func scan(_ bytes: Data, consume: ([String]) throws -> Void) throws {
-        var state = State.field
-        var field: [UInt8] = []
-        var row: [String] = []
-        var previousCR = false
+    var scanned: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _scanned
+    }
 
-        func finishField() throws {
-            guard let value = String(bytes: field, encoding: .utf8) else { throw UsageImportError.invalidCSV }
-            row.append(value.trimmingCharacters(in: .whitespacesAndNewlines))
-            field.removeAll(keepingCapacity: true)
-            state = .field
+    func sessionMeta(for sessionID: String) -> SessionMetadata? {
+        lock.lock()
+        defer { lock.unlock() }
+        return sessionMetaById[sessionID]
+    }
+
+    private static func makeDayFormatter(timeZone: TimeZone = .current) -> DateFormatter {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        return f
+    }
+
+    /// Scans Cursor's local read-only SQLite databases into local arrays,
+    /// then swaps the snapshot atomically under `lock`.
+    func scan(now: Date = Date(), timeZone: TimeZone = .current) {
+        let cutoffMs = Int64((now.timeIntervalSince1970 - K.usageCutoffDays * 86_400) * 1000)
+        let trackingModels = loadTrackingModels(cutoffMs: cutoffMs)
+
+        var localWorkspaceCache: [String: String] = {
+            lock.lock()
+            defer { lock.unlock() }
+            return workspaceProjectCache
+        }()
+
+        var localRecords: [ComposerUsageRecord] = []
+        var localMeta: [String: SessionMetadata] = [:]
+        let dayFmt = Self.makeDayFormatter(timeZone: timeZone)
+
+        if FileManager.default.fileExists(atPath: stateDB.path) {
+            var db: OpaquePointer?
+            let uri = K.sqliteReadOnlyURI(for: stateDB)
+            if sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
+               let handle = db {
+                defer { sqlite3_close(handle) }
+
+                let headers = readRecentComposerHeaders(handle: handle, cutoffMs: cutoffMs)
+                var dataStmt: OpaquePointer?
+                let dataSQL = "SELECT value FROM cursorDiskKV WHERE key = ?"
+                if sqlite3_prepare_v2(handle, dataSQL, -1, &dataStmt, nil) == SQLITE_OK,
+                   let stmt = dataStmt {
+                    defer { sqlite3_finalize(stmt) }
+                    for header in headers {
+                        autoreleasepool {
+                            sqlite3_reset(stmt)
+                            sqlite3_clear_bindings(stmt)
+                            let key = "composerData:\(header.composerId)"
+                            _ = key.withCString { cKey in
+                                sqlite3_bind_text(stmt, 1, cKey, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                            }
+                            guard sqlite3_step(stmt) == SQLITE_ROW,
+                                  let raw = columnData(stmt, 0),
+                                  let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+                                return
+                            }
+
+                            let rawModel = extractModel(from: obj, fallback: trackingModels[header.composerId])
+                            let title = cleanString(obj["name"])
+                            let ctxPct = extractContextPct(from: obj)
+                            let project = extractProject(from: obj, workspaceId: header.workspaceId,
+                                                         cache: &localWorkspaceCache)
+
+                            localMeta[header.composerId] = SessionMetadata(
+                                model: CursorModel.isPlaceholder(rawModel) ? nil : rawModel,
+                                title: title.isEmpty ? nil : title,
+                                contextPct: ctxPct,
+                                project: project
+                            )
+
+                            let tokens = extractTokens(from: obj)
+                            guard tokens > 0 else { return }
+                            let tsMs = header.lastUpdatedAt ?? header.createdAt ?? header.recency
+                            let date = Date(timeIntervalSince1970: Double(tsMs) / 1000.0)
+                            localRecords.append(ComposerUsageRecord(
+                                id: header.composerId,
+                                dayKey: dayFmt.string(from: date),
+                                model: rawModel,
+                                project: project ?? "Cursor",
+                                tokens: tokens
+                            ))
+                        }
+                    }
+                }
+            } else if let db {
+                sqlite3_close(db)
+            }
         }
 
-        for byte in bytes {
-            if previousCR {
-                previousCR = false
-                if byte == 10 { continue }
-            }
-            if state == .quoted {
-                if byte == 34 { state = .afterQuote } else { field.append(byte) }
-                continue
-            }
-            switch byte {
-            case 34 where state == .afterQuote:
-                field.append(byte)
-                state = .quoted
-            case 34 where field.isEmpty:
-                state = .quoted
-            case 44:
-                try finishField()
-            case 10, 13:
-                try finishField()
-                try consume(row)
-                row.removeAll(keepingCapacity: true)
-                previousCR = byte == 13
-            default:
-                guard state != .afterQuote, byte != 34 else { throw UsageImportError.invalidCSV }
-                field.append(byte)
+        lock.lock()
+        records = localRecords
+        sessionMetaById = localMeta
+        workspaceProjectCache = localWorkspaceCache
+        _scanned = true
+        lock.unlock()
+    }
+
+    func todayTokens(scope: UsageModelScope = .featured, now: Date = Date(),
+                     timeZone: TimeZone = .current) -> Int64 {
+        report(for: .today, scope: scope, now: now, timeZone: timeZone).totalTokens
+    }
+
+    func report(for period: UsagePeriod, scope: UsageModelScope = .featured,
+                now: Date = Date(), timeZone: TimeZone = .current) -> UsageReport {
+        let snapshot: [ComposerUsageRecord] = {
+            lock.lock()
+            defer { lock.unlock() }
+            return records
+        }()
+
+        let dayFmt = Self.makeDayFormatter(timeZone: timeZone)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let today = cal.startOfDay(for: now)
+
+        var allowedDays: [String] = []
+        var allowedDates: [Date] = []
+        for offset in stride(from: period.rawValue - 1, through: 0, by: -1) {
+            if let d = cal.date(byAdding: .day, value: -offset, to: today) {
+                allowedDays.append(dayFmt.string(from: d))
+                allowedDates.append(d)
             }
         }
-        guard state != .quoted else { throw UsageImportError.invalidCSV }
-        if state == .afterQuote || !field.isEmpty || !row.isEmpty {
-            try finishField()
-            try consume(row)
+        let daySet = Set(allowedDays)
+
+        var totalTokens: Int64 = 0
+        var dailyTokens: [String: Int64] = [:]
+        var byProject: [String: Int64] = [:]
+        var byModel: [String: Int64] = [:]
+
+        for rec in snapshot where daySet.contains(rec.dayKey) {
+            guard let modelLabel = scope.reportLabel(for: rec.model) else { continue }
+            totalTokens = saturatingAdd(totalTokens, rec.tokens)
+            dailyTokens[rec.dayKey] = saturatingAdd(dailyTokens[rec.dayKey] ?? 0, rec.tokens)
+            byProject[rec.project] = saturatingAdd(byProject[rec.project] ?? 0, rec.tokens)
+            byModel[modelLabel] = saturatingAdd(byModel[modelLabel] ?? 0, rec.tokens)
         }
+
+        let daily = zip(allowedDates, allowedDays).map { ($0.0, dailyTokens[$0.1] ?? 0) }
+        return UsageReport(
+            totalTokens: totalTokens,
+            daily: daily,
+            projects: ranked(byProject),
+            models: ranked(byModel)
+        )
+    }
+
+    // MARK: - Helpers
+
+    private struct ComposerHeaderRow {
+        let composerId: String
+        let workspaceId: String
+        let createdAt: Int64?
+        let lastUpdatedAt: Int64?
+        let recency: Int64
+    }
+
+    private func readRecentComposerHeaders(handle: OpaquePointer, cutoffMs: Int64) -> [ComposerHeaderRow] {
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT composerId, workspaceId, createdAt, lastUpdatedAt, recency
+        FROM composerHeaders
+        WHERE recency >= ?
+        ORDER BY recency DESC
+        """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else {
+            return []
+        }
+        defer { sqlite3_finalize(s) }
+        sqlite3_bind_int64(s, 1, cutoffMs)
+
+        var out: [ComposerHeaderRow] = []
+        while sqlite3_step(s) == SQLITE_ROW {
+            let cid = columnString(s, 0)
+            guard !cid.isEmpty else { continue }
+            out.append(ComposerHeaderRow(
+                composerId: cid,
+                workspaceId: columnString(s, 1),
+                createdAt: columnInt64(s, 2),
+                lastUpdatedAt: columnInt64(s, 3),
+                recency: columnInt64(s, 4) ?? 0
+            ))
+        }
+        return out
+    }
+
+    private func loadTrackingModels(cutoffMs: Int64) -> [String: String] {
+        guard FileManager.default.fileExists(atPath: trackingDB.path) else { return [:] }
+        var db: OpaquePointer?
+        let uri = K.sqliteReadOnlyURI(for: trackingDB)
+        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
+              let handle = db else {
+            if let db { sqlite3_close(db) }
+            return [:]
+        }
+        defer { sqlite3_close(handle) }
+
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT conversationId, model, COUNT(*) AS n
+        FROM ai_code_hashes
+        WHERE createdAt >= ?
+          AND conversationId IS NOT NULL AND conversationId != ''
+          AND model IS NOT NULL AND model != '' AND lower(model) != 'default'
+        GROUP BY conversationId, model
+        ORDER BY n DESC
+        """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else {
+            return [:]
+        }
+        defer { sqlite3_finalize(s) }
+        sqlite3_bind_int64(s, 1, cutoffMs)
+
+        var best: [String: String] = [:]
+        while sqlite3_step(s) == SQLITE_ROW {
+            let cid = columnString(s, 0)
+            let model = columnString(s, 1)
+            if !cid.isEmpty && !model.isEmpty && best[cid] == nil {
+                best[cid] = model
+            }
+        }
+        return best
+    }
+
+    private func extractModel(from obj: [String: Any], fallback: String?) -> String {
+        if let mc = obj["modelConfig"] as? [String: Any] {
+            let name = cleanString(mc["modelName"])
+            if !CursorModel.isPlaceholder(name) { return name }
+            if let selected = mc["selectedModels"] as? [[String: Any]] {
+                for entry in selected {
+                    let mid = cleanString(entry["modelId"])
+                    if !CursorModel.isPlaceholder(mid) { return mid }
+                }
+            }
+        }
+        if let fallback, !CursorModel.isPlaceholder(fallback) {
+            return fallback
+        }
+        return "default"
+    }
+
+    private func extractTokens(from obj: [String: Any]) -> Int64 {
+        if let ptb = obj["promptTokenBreakdown"] as? [String: Any],
+           let total = int64Value(ptb["totalUsedTokens"]), total > 0 {
+            return total
+        }
+        if let ctx = int64Value(obj["contextTokensUsed"]), ctx > 0 {
+            return ctx
+        }
+        return 0
+    }
+
+    private func extractContextPct(from obj: [String: Any]) -> Int? {
+        guard let num = obj["contextUsagePercent"] as? NSNumber else { return nil }
+        let v = num.doubleValue
+        guard v.isFinite, v > 0 else { return nil }
+        return min(max(Int(v.rounded()), 0), 100)
+    }
+
+    private func extractProject(from obj: [String: Any], workspaceId: String,
+                                cache: inout [String: String]) -> String? {
+        if let ws = obj["workspaceIdentifier"] as? [String: Any],
+           let uri = ws["uri"] as? [String: Any] {
+            for key in ["fsPath", "path"] {
+                let raw = cleanString(uri[key])
+                if !raw.isEmpty {
+                    let name = URL(fileURLWithPath: raw).lastPathComponent
+                    if !name.isEmpty && name != "/" { return name }
+                }
+            }
+        }
+        guard !workspaceId.isEmpty else { return nil }
+        if let cached = cache[workspaceId] { return cached.isEmpty ? nil : cached }
+
+        let wsFile = workspaceStorageDir
+            .appendingPathComponent(workspaceId, isDirectory: true)
+            .appendingPathComponent("workspace.json")
+        if let data = try? Data(contentsOf: wsFile),
+           let wsObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let folder = wsObj["folder"] as? String, !folder.isEmpty {
+            let name: String
+            if let url = URL(string: folder), url.isFileURL {
+                name = url.lastPathComponent
+            } else {
+                name = URL(fileURLWithPath: folder).lastPathComponent
+            }
+            if !name.isEmpty && name != "/" {
+                cache[workspaceId] = name
+                return name
+            }
+        }
+        cache[workspaceId] = ""
+        return nil
+    }
+
+    private func cleanString(_ raw: Any?) -> String {
+        guard let s = raw as? String else { return "" }
+        let filtered = String(s.prefix(128).unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0)
+        })
+        return filtered.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func int64Value(_ raw: Any?) -> Int64? {
+        if let n = raw as? NSNumber {
+            let v = n.doubleValue
+            guard v.isFinite, v >= 0, v < Double(Int64.max) else { return nil }
+            return Int64(v.rounded())
+        }
+        if let s = raw as? String { return Int64(s) }
+        return nil
+    }
+
+    private func columnString(_ stmt: OpaquePointer, _ idx: Int32) -> String {
+        guard let ptr = sqlite3_column_text(stmt, idx) else { return "" }
+        return String(cString: ptr)
+    }
+
+    private func columnInt64(_ stmt: OpaquePointer, _ idx: Int32) -> Int64? {
+        guard sqlite3_column_type(stmt, idx) != SQLITE_NULL else { return nil }
+        return sqlite3_column_int64(stmt, idx)
+    }
+
+    private func columnData(_ stmt: OpaquePointer, _ idx: Int32) -> Data? {
+        guard sqlite3_column_type(stmt, idx) != SQLITE_NULL,
+              let bytes = sqlite3_column_blob(stmt, idx) else { return nil }
+        let count = Int(sqlite3_column_bytes(stmt, idx))
+        guard count > 0 else { return nil }
+        return Data(bytes: bytes, count: count)
+    }
+
+    private func saturatingAdd(_ a: Int64, _ b: Int64) -> Int64 {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? Int64.max : sum
+    }
+
+    private func ranked(_ totals: [String: Int64]) -> [(name: String, tokens: Int64)] {
+        totals.sorted {
+            if $0.value != $1.value { return $0.value > $1.value }
+            return $0.key.localizedStandardCompare($1.key) == .orderedAscending
+        }.map { ($0.key, $0.value) }
     }
 }
