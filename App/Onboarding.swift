@@ -105,44 +105,55 @@ struct OnboardingView: View {
     @StateObject var model: OnboardingModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             header
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    switch model.step {
-                    case .tools:   ToolsStep(model: model)
-                    case .setup:   SetupStep(model: model)
-                    case .menuBar: MenuBarStep(model: model)
-                    }
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 8)
+            Form {
+                switch model.step {
+                case .tools:   ToolsStep(model: model)
+                case .setup:   SetupStep(model: model)
+                case .menuBar: MenuBarStep(model: model)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .formStyle(.grouped)
             Divider()
             footer
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.vertical, 14)
         }
-        .frame(width: 540, height: 520)
+        .frame(width: 600, height: 560)
         .task { await model.start() }
     }
 
+    private var subtitle: String {
+        switch model.step {
+        case .tools:
+            return "Which AI coding tools do you use? AIStatus shows only the ones you pick; the others cost nothing."
+        case .setup:
+            return "AIStatus reads each tool's sessions through small hooks in the tool's own settings. Here is exactly what would change. Nothing is written until you click Set Up."
+        case .menuBar:
+            return "Pick the tools shown in the menu bar. The others stay one click away in the panel, and a small orange dot tells you when one of them is waiting for you."
+        }
+    }
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Welcome to AIStatus").font(.title2.weight(.semibold))
-            HStack(spacing: 6) {
-                ForEach(OnboardingModel.Step.allCases, id: \.self) { s in
-                    Text("\(s.rawValue + 1). \(s.title)")
-                        .font(.caption.weight(s == model.step ? .semibold : .regular))
-                        .foregroundStyle(s == model.step ? Color.primary : Color.secondary)
-                    if s != .menuBar {
-                        Image(systemName: "chevron.right").font(.system(size: 8)).foregroundStyle(.tertiary)
-                    }
+        HStack(alignment: .top, spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 56, height: 56)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Welcome to AIStatus").font(.title2.weight(.semibold))
+                    Spacer()
+                    Text("Step \(model.step.rawValue + 1) of \(OnboardingModel.Step.allCases.count): \(model.step.title)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -156,24 +167,28 @@ struct OnboardingView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.selected.isEmpty || model.detecting)
             case .setup:
-                Button("Back") { model.step = .tools }
-                Spacer()
                 if !model.allConfigured {
-                    Button("Skip for now") { model.goToMenuBar() }
-                    Button("Set up all") { Task { await model.setUpAll() } }
+                    Button("Skip for Now") { model.goToMenuBar() }
+                }
+                Spacer()
+                Button("Go Back") { model.step = .tools }
+                if !model.allConfigured {
+                    Button("Set Up All") { Task { await model.setUpAll() } }
+                        .keyboardShortcut(.defaultAction)
                         .disabled(model.settingUpAll)
                 } else {
                     Button("Continue") { model.goToMenuBar() }
                         .keyboardShortcut(.defaultAction)
                 }
             case .menuBar:
-                Button("Back") { model.step = .setup }
                 Spacer()
+                Button("Go Back") { model.step = .setup }
                 Button("Finish") { model.finish() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.pins.isEmpty)
             }
         }
+        .controlSize(.large)
     }
 }
 
@@ -183,16 +198,16 @@ private struct ToolsStep: View {
     @ObservedObject var model: OnboardingModel
 
     var body: some View {
-        Text("Which AI coding tools do you use? AIStatus shows only the ones you pick; the others cost nothing.")
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-        ForEach(ProviderID.allCases) { id in
-            ToolRow(model: model, setup: model.setup(id))
-        }
-        if model.detecting {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Looking for the tools on this Mac…").font(.caption).foregroundStyle(.secondary)
+        Section {
+            ForEach(ProviderID.allCases) { id in
+                ToolRow(model: model, setup: model.setup(id))
+            }
+        } footer: {
+            if model.detecting {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for the tools on this Mac…").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -203,25 +218,27 @@ private struct ToolRow: View {
     @ObservedObject var setup: ProviderSetup
 
     var body: some View {
-        SetupCard {
-            Toggle(isOn: Binding(get: { model.selected.contains(setup.id) },
-                                 set: { _ in model.toggle(setup.id) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(setup.id.displayName).font(.body.weight(.medium))
-                    Text(setup.detectText)
-                        .font(.caption)
-                        .foregroundStyle(setup.found ? Color.primary : Color.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    if let note = setup.detect?.note, !note.isEmpty {
-                        Text(note).font(.caption2).foregroundStyle(.secondary)
-                    }
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(setup.id.displayName)
+                Text(setup.detectText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                if let note = setup.detect?.note, !note.isEmpty {
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            .toggleStyle(.checkbox)
-            .disabled(!setup.linked)
+            Spacer()
+            Toggle("", isOn: Binding(get: { model.selected.contains(setup.id) },
+                                     set: { _ in model.toggle(setup.id) }))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .disabled(!setup.linked)
         }
+        .padding(.vertical, 2)
     }
 }
 
@@ -231,11 +248,10 @@ private struct SetupStep: View {
     @ObservedObject var model: OnboardingModel
 
     var body: some View {
-        Text("AIStatus reads each tool's sessions through small hooks in the tool's own settings. Here is exactly what would change. Nothing is written until you click Set up.")
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
         ForEach(model.selectedOrdered) { id in
-            SetupRow(setup: model.setup(id), disabled: model.settingUpAll)
+            Section {
+                SetupRow(setup: model.setup(id), disabled: model.settingUpAll)
+            }
         }
     }
 }
@@ -245,20 +261,21 @@ private struct SetupRow: View {
     let disabled: Bool
 
     var body: some View {
-        SetupCard {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(setup.id.displayName).font(.body.weight(.medium))
+                Text(setup.id.displayName).font(.headline)
                 Text(setup.statusText).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if setup.busy == .install {
                     ProgressView().controlSize(.small)
                 }
-                Button("Set up") { Task { await setup.apply(.install) } }
+                Button("Set Up") { Task { await setup.apply(.install) } }
                     .disabled(disabled || setup.busy != nil || !setup.available
                               || setup.plannedChanges.isEmpty)
             }
             PlanDetailsView(setup: setup)
         }
+        .padding(.vertical, 2)
     }
 }
 
@@ -268,21 +285,19 @@ private struct MenuBarStep: View {
     @ObservedObject var model: OnboardingModel
 
     var body: some View {
-        Text("Pick the tools shown in the menu bar. The others stay one click away in the panel, and a small orange dot tells you when one of them is waiting for you.")
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
-        SetupCard {
+        Section {
             ForEach(model.selectedOrdered) { id in
                 let pinned = model.pins.contains(id)
-                Toggle(isOn: Binding(get: { pinned }, set: { _ in model.togglePin(id) })) {
-                    Text(id.displayName)
-                }
-                .toggleStyle(.checkbox)
-                .disabled(pinned && model.pins.count == 1)
+                Toggle(id.displayName, isOn: Binding(get: { pinned }, set: { _ in model.togglePin(id) }))
+                    .toggleStyle(.switch)
+                    .disabled(pinned && model.pins.count == 1)
             }
+        } header: {
+            Text("Show in the menu bar")
+        } footer: {
+            Text("You can change tools and pins any time from the gear in the AIStatus panel.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        Text("You can change tools and pins any time from the gear in the AIStatus panel.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 }

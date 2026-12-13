@@ -75,12 +75,12 @@ struct Card<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
             )
     }
 }
@@ -374,11 +374,10 @@ public struct PanelView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 4)
+        .padding(.horizontal, 5)
         .padding(.vertical, 2)
-        .background(Capsule().fill(Color.primary.opacity(pillHover ? 0.13 : 0.06)))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(pillHover ? 0.22 : 0.12)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(Color.primary.opacity(pillHover ? 0.09 : 0)))
         .onHover { pillHover = $0 }
         .animation(.easeOut(duration: 0.12), value: pillHover)
         .help(rawName)
